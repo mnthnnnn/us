@@ -192,11 +192,9 @@ export default function PartnerProfileScreen() {
             Block {partnerName}
           </Text>
         </GlassPill>
-        <Pressable onPress={() => router.push("/settings/leave")}>
-          <Text className="text-center text-[12px] text-muted-foreground">
-            Genuine pause &amp; disconnect controls live in Privacy &amp; Care ›
-          </Text>
-        </Pressable>
+        <Text className="text-center text-[12px] text-muted-foreground">
+          Permanent member of Us ♡
+        </Text>
       </UsCard>
 
       <Modal

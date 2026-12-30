@@ -46,9 +46,9 @@ export default function TermsAndHouseRulesScreen() {
     <PaperPage tone="dawn">
       <AppBack />
       <PageTitle
-        eyebrow="Terms & Conditions"
-        title="Our Cute Rules & Real Safety"
-        detail="First the house rules made with love for Saee — then plain, honest terms below."
+        eyebrow="Terms, Rules & Regulations"
+        title="Our Cute Rules & Regulations"
+        detail="Made with love for Saee — plus our permanent private-space rules below."
       />
 
       <SectionHeading title="House Rules for Manthan & Saee" />
@@ -69,26 +69,26 @@ export default function TermsAndHouseRulesScreen() {
         ))}
       </UsCard>
 
-      <SectionHeading title="Plain Privacy, Safety & Help" />
+      <SectionHeading title="Space Regulations" />
       <UsCard className="mb-6 gap-3 p-5">
         <Text className="text-[14px] leading-6 text-foreground">
-          <Text className="font-semibold">1. Server-enforced space of two: </Text>
-          Every query, mutation, and upload checks membership via `requireMember` on Convex. A third account cannot join or read your space.
+          <Text className="font-semibold">Rule 1 · Strictly two people only: </Text>
+          Our space holds a maximum of two members — Manthan and Saee. Nobody else can ever join, follow, or see inside.
         </Text>
         <PaperDivider />
         <Text className="text-[14px] leading-6 text-foreground">
-          <Text className="font-semibold">2. Signed media & deletion: </Text>
-          Media is stored privately in Cloudflare R2 (`us-media`). Deleting a message or diary entry deletes its R2 keys; backing up to `us-backups` or exporting ZIP gives you a full copy anytime.
+          <Text className="font-semibold">Rule 2 · No blocking &amp; no deleting us: </Text>
+          Blocking or deleting each other is strictly out of bounds (tapping Block or Delete only sends back love).
         </Text>
         <PaperDivider />
         <Text className="text-[14px] leading-6 text-foreground">
-          <Text className="font-semibold">3. Unilateral care controls: </Text>
-          Funny joke buttons elsewhere never lock anyone in — genuine Quiet Pause, Export, and Space Leave/Delete remain available anytime under Privacy & Safety.
+          <Text className="font-semibold">Rule 3 · Private keepsakes forever: </Text>
+          Your memories, diary entries, and letters belong only to the two of you, stored privately and downloadable via Export anytime.
         </Text>
         <PaperDivider />
         <Text className="text-[14px] leading-6 text-foreground">
-          <Text className="font-semibold">4. Help & open-source licences: </Text>
-          Built using Expo, React Native, Convex, Cloudflare R2, React Native Reanimated, Gesture Handler, and Lucide/SF Symbols. If something feels off, check Export & Backup or Pause & Safety anytime.
+          <Text className="font-semibold">Rule 4 · Always come back warm: </Text>
+          When you need quiet rest, turn on Quiet Pause gently — everything waits safely here until you return.
         </Text>
       </UsCard>
 
@@ -96,7 +96,7 @@ export default function TermsAndHouseRulesScreen() {
         <Text className="text-center text-[12.5px] text-muted-foreground">
           Version 1.0 · Private space · Made with love by Manthan
         </Text>
-        <QuietAction label="Open Pause & Safety controls" onPress={() => router.push("/settings/leave")} />
+        <QuietAction label="Open Quiet Pause & Export" onPress={() => router.push("/settings/leave")} />
       </GlassSheet>
     </PaperPage>
   );

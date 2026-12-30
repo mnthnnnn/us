@@ -175,8 +175,8 @@ export default function PrivacySecurityScreen() {
       <AppBack />
       <PageTitle
         eyebrow="Privacy & security"
-        title="App lock, devices & honesty"
-        detail="Private by architecture: two-member boundary enforced in Convex, short-lived signed R2 URLs, and plain truth about what software can and cannot promise."
+        title="App lock & privacy"
+        detail="Secret date lock (29 · 06), high-clarity photo compression, active devices & our house rules."
       />
 
       {liveSpaceId ? (
@@ -280,10 +280,10 @@ export default function PrivacySecurityScreen() {
         />
       </UsCard>
 
-      <SectionHeading title="Space care & about" />
+      <SectionHeading title="Space care & rules" />
       <UsCard className="gap-3.5">
         <QuietAction
-          label="Pause, disconnect, or delete"
+          label="Quiet pause & export"
           icon="pause.circle"
           onPress={() => router.push("/settings/leave")}
         />
@@ -293,23 +293,10 @@ export default function PrivacySecurityScreen() {
           onPress={() => router.push("/settings/about")}
         />
         <QuietAction
-          label="Terms, house rules & licences"
+          label="Terms, rules & regulations"
           icon="doc.text"
           onPress={() => router.push("/settings/terms")}
         />
-      </UsCard>
-
-      <SectionHeading title="Honest privacy commitments" />
-      <UsCard className="gap-3">
-        <Text className="text-[14px] leading-6 text-foreground">
-          <Text className="font-semibold">Encryption honesty: </Text>
-          All traffic uses TLS in transit and provider encryption at rest, with `requireMember` enforced on every Convex function and private Cloudflare R2 bucket accessed only via short-lived signed URLs. Us does not claim end-to-end encryption unless truly built, tested, and independently reviewed.
-        </Text>
-        <PaperDivider />
-        <Text className="text-[14px] leading-6 text-foreground">
-          <Text className="font-semibold">Screenshot honesty: </Text>
-          No app can truly prevent the other person from screenshotting what they can see. Us states this plainly and relies on mutual trust where technology ends.
-        </Text>
       </UsCard>
     </PaperPage>
   );

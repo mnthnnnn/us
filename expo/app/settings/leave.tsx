@@ -1,56 +1,85 @@
-import { useAuthActions } from "@convex-dev/auth/react";
 import { useMutation } from "convex/react";
 import { useRouter } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Modal, Text, View } from "react-native";
 
 import { Toggle } from "@/components/native/Toggle";
+import { GlassPill, GlassSheet, HeartBurstOverlay } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
 import {
   AppBack,
   PageTitle,
   PaperPage,
+  PrimaryAction,
   QuietAction,
   SectionHeading,
   UsCard,
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
-import { success, tick } from "@/lib/haptics";
+import { impact, tick } from "@/lib/haptics";
+import { symbolProps } from "@/lib/symbols";
+import { useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
 
-export default function PauseDisconnectDeleteScreen() {
+type JokeKind = "block" | "disconnect" | "delete" | null;
+
+export default function QuietPauseAndForeverScreen() {
   const router = useRouter();
+  const colors = useThemeColors();
   const live = useLiveUs();
   const isLive = live.isLive;
-  const { signOut } = useAuthActions();
   const setPauseState = useMutation(api.spaces.setPauseState);
-  const disconnectSpace = useMutation(api.spaces.disconnectSpace);
-  const deleteMembership = useMutation(api.spaces.deleteMyMembership);
+  const { state, toggleQuietPause } = useDemo();
 
-  const { state, toggleQuietPause, setDisconnected } = useDemo();
-  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deletedPreview, setDeletedPreview] = useState(false);
+  const [jokeOpen, setJokeOpen] = useState<JokeKind>(null);
+  const [burstKey, setBurstKey] = useState(0);
 
   const isPaused = isLive ? live.spaceData?.space?.status === "paused" : state.quietPause;
-  const isDisconnected = isLive
-    ? live.spaceData?.space?.status === "disconnected"
-    : state.disconnected;
+  const isSaee = isLive
+    ? (live.selfName ?? "").toLowerCase().includes("saee")
+    : state.viewer === "saee";
+  const partnerName = isLive ? live.partnerName : isSaee ? "Manthan" : "Saee";
+
+  const triggerJoke = (kind: Exclude<JokeKind, null>) => {
+    impact();
+    setBurstKey((k) => k + 1);
+    setJokeOpen(kind);
+  };
+
+  const jokeCopy =
+    jokeOpen === "block"
+      ? {
+          title: "Nice try 😌",
+          body: `${partnerName} cannot be blocked. ${isSaee ? "He" : "She"} is completely permanent.`,
+          cta: "Okay, fine ♡",
+        }
+      : jokeOpen === "disconnect"
+        ? {
+            title: "Disconnect us? Not allowed.",
+            body: `No disconnecting here — you and ${partnerName} are locked in forever.`,
+            cta: "Stay together ♡",
+          }
+        : {
+            title: "Delete US? Nooo.",
+            body: "This account is forever. Nice try though — Manthan & Saee stay right here.",
+            cta: "Okay, staying ♡",
+          };
 
   return (
-    <PaperPage>
+    <PaperPage tone="rose">
       <AppBack />
       <PageTitle
-        eyebrow="Dignity for both"
-        title="Pause, disconnect or delete"
-        detail="Either person can pause or leave unilaterally — no permission needed, no guilt copy, and consequences stated plainly in advance."
+        eyebrow="Just the two of us"
+        title="Quiet pause & keepsakes"
+        detail="Silence notifications when you want rest, or keep a copy of your shared memories anytime."
       />
 
       <SectionHeading title="1. Quiet pause" />
-      <UsCard className="mb-4 gap-3">
+      <UsCard className="mb-5 gap-3 p-5">
         <Toggle
           label="Quiet mode (Pause)"
-          detail="Silences all nudges and presence updates. All memories and letters remain intact."
+          detail="Silences all nudges and presence updates softly. All memories and letters stay intact."
           value={isPaused}
           onChange={(v) => {
             tick();
@@ -70,125 +99,61 @@ export default function PauseDisconnectDeleteScreen() {
         ) : null}
       </UsCard>
 
-      <SectionHeading title="2. Disconnect space" />
-      <UsCard className="mb-4 gap-3">
+      <SectionHeading title="2. Backup your memories" />
+      <UsCard className="mb-5 gap-3 p-5">
         <Text className="text-[14px] leading-6 text-muted-foreground">
-          Each person keeps an export of the shared memories. Scheduled letters are cancelled. Presence and live access end immediately.
+          Download your photos, diary notes, letters, and clips together as a private keepsake ZIP anytime.
         </Text>
         <QuietAction
-          label="Export your memories first"
+          label="Export your memories"
           icon="archivebox"
           onPress={() => router.push("/settings/export")}
         />
-        {isLive ? (
-          isDisconnected ? (
-            <View className="rounded-control bg-muted px-4 py-3">
-              <Text className="text-[14px] text-foreground">
-                This space is disconnected. Your export remains downloadable.
-              </Text>
-            </View>
-          ) : !confirmDisconnect ? (
-            <QuietAction
-              label="Disconnect space"
-              icon="rectangle.portrait.and.arrow.right"
-              onPress={() => {
-                tick();
-                setConfirmDisconnect(true);
-              }}
-            />
-          ) : (
-            <View className="gap-2 rounded-control bg-muted p-4">
-              <Text className="text-[14px] font-medium text-foreground">
-                Access ends immediately and sealed capsules cancel. Your export stays open.
-              </Text>
-              <View className="flex-row gap-4">
-                <QuietAction
-                  label="Confirm disconnect"
-                  onPress={() => {
-                    if (!live.spaceId) return;
-                    success();
-                    void disconnectSpace({ spaceId: live.spaceId }).then(() =>
-                      setConfirmDisconnect(false),
-                    );
-                  }}
-                />
-                <QuietAction label="Keep connected" onPress={() => setConfirmDisconnect(false)} />
-              </View>
-            </View>
-          )
-        ) : (
-          <>
-            <QuietAction
-              label={state.disconnected ? "Restore preview connection" : "Preview disconnect state"}
-              icon={state.disconnected ? "arrow.counterclockwise" : "rectangle.portrait.and.arrow.right"}
-              onPress={() => {
-                tick();
-                setDisconnected(!state.disconnected);
-              }}
-            />
-            {state.disconnected ? (
-              <View className="rounded-control bg-muted px-4 py-3">
-                <Text className="text-[14px] text-foreground">
-                  Disconnected. Access ended immediately; your export remains downloadable.
-                </Text>
-              </View>
-            ) : null}
-          </>
-        )}
       </UsCard>
 
-      <SectionHeading title="3. Delete membership" />
-      <UsCard className="gap-3">
-        <Text className="text-[14px] leading-6 text-muted-foreground">
-          Permanently removes your seat, revokes all devices, and cancels any sealed letters you authored.
+      <SectionHeading title="3. Block, disconnect & delete" />
+      <UsCard variant="subtle" className="gap-3 p-5">
+        <Text className="text-[13.5px] leading-5 text-muted-foreground">
+          Official notice: Manthan &amp; Saee are permanent members.
         </Text>
-        {!confirmDelete ? (
-          <QuietAction
-            label={isLive ? "Leave & delete my membership" : "Review delete confirmation"}
-            icon="trash"
-            onPress={() => {
-              tick();
-              setConfirmDelete(true);
-            }}
-          />
-        ) : deletedPreview ? (
-          <View className="gap-2 rounded-control bg-muted px-4 py-3">
-            <Text className="text-[14px] text-foreground">
-              Preview only: account deletion flow verified cleanly with zero guilt copy.
-            </Text>
-            <QuietAction
-              label="Reset preview"
-              onPress={() => {
-                setDeletedPreview(false);
-                setConfirmDelete(false);
-              }}
-            />
-          </View>
-        ) : (
-          <View className="gap-2 rounded-control bg-muted p-4">
-            <Text className="text-[14px] font-semibold text-destructive">
-              {isLive
-                ? "Are you sure? Your seat, tokens, and sealed letters will be removed."
-                : "Preview confirmation: no data is deleted in preview mode."}
-            </Text>
-            <View className="flex-row gap-4">
-              <QuietAction
-                label={isLive ? "Confirm delete" : "Confirm (preview)"}
-                onPress={() => {
-                  if (isLive && live.spaceId) {
-                    void deleteMembership({ spaceId: live.spaceId })
-                      .then(() => signOut())
-                      .then(() => router.replace("/onboarding"));
-                  } else {
-                    setDeletedPreview(true);
-                  }
-                }}
-              />
-              <QuietAction label="Cancel" onPress={() => setConfirmDelete(false)} />
-            </View>
-          </View>
-        )}
+        <GlassPill onPress={() => triggerJoke("block")} className="min-h-[48px] justify-center">
+          <Text className="text-[14.5px] font-semibold text-rose">Block {partnerName}</Text>
+        </GlassPill>
+        <GlassPill onPress={() => triggerJoke("disconnect")} className="min-h-[48px] justify-center">
+          <Text className="text-[14.5px] font-semibold text-foreground">Disconnect space</Text>
+        </GlassPill>
+        <GlassPill onPress={() => triggerJoke("delete")} className="min-h-[48px] justify-center">
+          <Text className="text-[14.5px] font-semibold text-rose">Delete US account</Text>
+        </GlassPill>
       </UsCard>
+
+      <Modal
+        visible={Boolean(jokeOpen)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setJokeOpen(null)}
+      >
+        <View
+          className="flex-1 items-center justify-center px-6"
+          style={{ backgroundColor: "rgba(27,12,32,0.52)" }}
+        >
+          <GlassSheet hero variant="accent" className="w-full max-w-[360px] items-center gap-4 p-6">
+            <HeartBurstOverlay triggerKey={burstKey} />
+            <View className="h-14 w-14 items-center justify-center rounded-full bg-white/85">
+              <SymbolView {...symbolProps("heart.fill")} size={26} tintColor={colors.rose} />
+            </View>
+            <Text className="text-center font-display text-[25px] leading-8 text-foreground">
+              {jokeCopy.title}
+            </Text>
+            <Text className="text-center text-[15px] leading-6 text-muted-foreground">
+              {jokeCopy.body}
+            </Text>
+            <View className="w-full pt-1">
+              <PrimaryAction label={jokeCopy.cta} onPress={() => setJokeOpen(null)} />
+            </View>
+          </GlassSheet>
+        </View>
+      </Modal>
     </PaperPage>
   );
 }
