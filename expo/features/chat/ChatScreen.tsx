@@ -870,7 +870,7 @@ export function ChatScreen() {
               onPress={() => {
                 setComposerFocused(false);
                 setKeyboardOpen(false);
-                router.push("/(tabs)/home");
+                router.push("/");
               }}
             />
             <GlassAvatarRing

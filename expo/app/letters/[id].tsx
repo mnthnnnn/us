@@ -67,7 +67,7 @@ export default function LetterDetailScreen() {
             title="Letter not found"
             message="This letter may have been cancelled."
             actionLabel="Back to Letters"
-            onAction={() => router.replace("/(tabs)/letters")}
+            onAction={() => router.replace("/letters")}
           />
         </PaperPage>
       );
@@ -175,7 +175,7 @@ export default function LetterDetailScreen() {
           title="Letter not found"
           message="This note may have been cleared with sample examples."
           actionLabel="Back to Letters"
-          onAction={() => router.replace("/(tabs)/letters")}
+          onAction={() => router.replace("/letters")}
         />
       </PaperPage>
     );
