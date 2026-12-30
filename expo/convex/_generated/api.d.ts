@@ -19,6 +19,7 @@ import type * as exports from "../exports.js";
 import type * as heartbeats from "../heartbeats.js";
 import type * as letters from "../letters.js";
 import type * as lib_daysCounter from "../lib/daysCounter.js";
+import type * as lib_ioBudget from "../lib/ioBudget.js";
 import type * as lib_pdf from "../lib/pdf.js";
 import type * as lib_r2 from "../lib/r2.js";
 import type * as lib_security from "../lib/security.js";
@@ -51,6 +52,7 @@ declare const fullApi: ApiFromModules<{
   heartbeats: typeof heartbeats;
   letters: typeof letters;
   "lib/daysCounter": typeof lib_daysCounter;
+  "lib/ioBudget": typeof lib_ioBudget;
   "lib/pdf": typeof lib_pdf;
   "lib/r2": typeof lib_r2;
   "lib/security": typeof lib_security;

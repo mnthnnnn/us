@@ -2,16 +2,18 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { mutation, query } from "./_generated/server";
+import { getMonthlyIoState } from "./lib/ioBudget";
 import { assertSpaceObjectKey } from "./lib/r2";
 import { checkRateLimit, formatDateKey, getPartnerUserId, requireMember, sanitizeLetterForMember } from "./lib/security";
 
-// --- HOME SUMMARY (Calm, bounded read for Home tab & persistent per-tab badges) ---
+const DIRECT_BADGE_CATS = new Set(["message", "ping", "call", "heartbeat", "letter_unlock", "memory", "clip"]);
+
+// --- HOME SUMMARY (Ultra-lean global pulse: only tab badges, unread dot/count, & top alert payload) ---
 export const getHomeSummary = query({
   args: { spaceId: v.id("spaces") },
   handler: async (ctx, args) => {
     const { userId } = await requireMember(ctx, args.spaceId, { allowDisconnectedRead: true });
     const now = Date.now();
-    const monthDayKey = new Date(now).toISOString().slice(5, 10);
 
     const myPrefs = await ctx.db
       .query("preferences")
@@ -20,28 +22,20 @@ export const getHomeSummary = query({
     const todayDateKey = formatDateKey(now, myPrefs?.timezone || "Asia/Kolkata");
 
     const [
-      plans,
-      onThisDay,
       latestMemory,
       latestClip,
-      letters,
-      goals,
       recentNotifs,
       recentMessages,
       todayQuestion,
-      homePins,
+      latestPin,
       heartbeatStates,
     ] = await Promise.all([
-      ctx.db.query("plans").withIndex("by_space_starts", (q) => q.eq("spaceId", args.spaceId)).order("asc").take(3),
-      ctx.db.query("memories").withIndex("by_space_date_key", (q) => q.eq("spaceId", args.spaceId).eq("dateKey", monthDayKey)).take(1),
       ctx.db.query("memories").withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId)).order("desc").first(),
       ctx.db.query("clips").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").first(),
-      ctx.db.query("letters").withIndex("by_space_status_unlock", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(3),
-      ctx.db.query("futureGoals").withIndex("by_space_status", (q) => q.eq("spaceId", args.spaceId).eq("status", "active")).take(3),
-      ctx.db.query("notifications").withIndex("by_recipient_created", (q) => q.eq("recipientId", userId)).order("desc").take(6),
+      ctx.db.query("notifications").withIndex("by_recipient_created", (q) => q.eq("recipientId", userId)).order("desc").take(8),
       ctx.db.query("messages").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(8),
       ctx.db.query("dailyQuestions").withIndex("by_space_date", (q) => q.eq("spaceId", args.spaceId).eq("dateKey", todayDateKey)).unique(),
-      ctx.db.query("homePins").withIndex("by_space_status_show", (q) => q.eq("spaceId", args.spaceId).eq("status", "active").lte("showFromAt", now)).order("desc").take(2),
+      ctx.db.query("homePins").withIndex("by_space_status_show", (q) => q.eq("spaceId", args.spaceId).eq("status", "active").lte("showFromAt", now)).order("desc").first(),
       ctx.db.query("heartbeatStates").withIndex("by_space", (q) => q.eq("spaceId", args.spaceId)).take(2),
     ]);
 
@@ -49,21 +43,8 @@ export const getHomeSummary = query({
       ? await ctx.db
           .query("dailyAnswers")
           .withIndex("by_question", (q) => q.eq("questionId", todayQuestion._id))
-          .take(4)
+          .take(2)
       : [];
-
-    const nextPlan = plans.find((p) => p.stage !== "done" && p.stage !== "cancelled") ?? null;
-    const resurfacedMemory = onThisDay[0] ?? latestMemory ?? null;
-    const safeLetters = letters
-      .filter((l) => l.status !== "cancelled")
-      .map((l) => sanitizeLetterForMember(l, userId, now))
-      .filter((l): l is NonNullable<typeof l> => l !== null);
-    const featuredLetter =
-      safeLetters.find((l) => l.status === "opened" || l.status === "sealed") ?? null;
-    const visibleGoals = goals.filter(
-      (g) => g.kind === "shared" || g.supportVisibility === "shared" || g.ownerId === userId,
-    );
-    const featuredGoal = visibleGoals[0] ?? null;
 
     const chatCutoff = myPrefs?.lastSeenChatAt ?? 0;
     const unreadChatCount = recentMessages.filter(
@@ -97,39 +78,58 @@ export const getHomeSummary = query({
     );
 
     const usCutoff = myPrefs?.lastViewedUsAt ?? 0;
-    const hasNewUsLetter = safeLetters.some(
-      (l) =>
-        l.authorId !== userId &&
-        l.status === "opened" &&
-        (l.openedAt ?? l.createdAt) > usCutoff,
-    );
-    const hasNewUsPlan = plans.some(
-      (p) => p.createdBy !== userId && p.stage !== "cancelled" && p.createdAt > usCutoff,
-    );
     const hasNewUsNotif = recentNotifs.some(
       (n) =>
         !n.readAt &&
         (n.category === "letter_unlock" ||
           n.category === "plan_reminder" ||
-          n.category === "goal_encouragement"),
+          n.category === "goal_encouragement") &&
+        n.createdAt > usCutoff,
     );
-    const usBadge = hasNewUsLetter || hasNewUsPlan || hasNewUsNotif;
+    const usBadge = hasNewUsNotif;
 
     const homePinCutoff = myPrefs?.lastViewedHomePinAt ?? 0;
-    const homeBadge = homePins.some(
-      (p) =>
-        p.authorId !== userId &&
-        (!p.expiresAt || p.expiresAt > now) &&
-        p.updatedAt > homePinCutoff,
+    const homeBadge = Boolean(
+      latestPin &&
+        latestPin.authorId !== userId &&
+        (!latestPin.expiresAt || latestPin.expiresAt > now) &&
+        latestPin.updatedAt > homePinCutoff,
     );
 
+    const newestMsg = recentMessages[0] ?? null;
+    const latestIncomingMessage =
+      newestMsg && !newestMsg.deletedForBoth && !(newestMsg.deletedForUserIds ?? []).includes(userId)
+        ? {
+            _id: newestMsg._id,
+            authorId: newestMsg.authorId,
+            type: newestMsg.type,
+            body: newestMsg.body,
+            createdAt: newestMsg.createdAt,
+            seenAt: newestMsg.seenAt,
+          }
+        : null;
+
+    const unreadAlert = recentNotifs.find(
+      (n) => !n.readAt && n.category !== "message" && n.category !== "call",
+    );
+    const directBadgeCount = recentNotifs.filter(
+      (n) => !n.readAt && DIRECT_BADGE_CATS.has(n.category),
+    ).length;
+
     return {
-      nextPlan,
-      resurfacedMemory,
       latestClip,
-      featuredLetter,
-      featuredGoal,
       hasNewNotification: recentNotifs.some((n) => !n.readAt),
+      directBadgeCount,
+      latestIncomingMessage,
+      latestUnreadNotification: unreadAlert
+        ? {
+            _id: unreadAlert._id,
+            category: unreadAlert.category,
+            genericBody: unreadAlert.genericBody,
+            targetRoute: unreadAlert.targetRoute,
+            createdAt: unreadAlert.createdAt,
+          }
+        : null,
       unreadChatCount,
       tabBadges: {
         home: homeBadge,
@@ -139,14 +139,57 @@ export const getHomeSummary = query({
         us: usBadge,
       },
       counts: {
-        letters: safeLetters.length,
-        goals: visibleGoals.length,
-        plans: plans.length,
+        letters: 0,
+        goals: 0,
+        plans: 0,
         music: 0,
         gratitude: 0,
         bucket: 0,
       },
     };
+  },
+});
+
+// Subscribed ONLY on HomeScreen so Chat/Memories updates never trigger heavy Home feed scans globally.
+export const getHomeFeed = query({
+  args: { spaceId: v.id("spaces") },
+  handler: async (ctx, args) => {
+    const { userId } = await requireMember(ctx, args.spaceId, { allowDisconnectedRead: true });
+    const now = Date.now();
+    const monthDayKey = new Date(now).toISOString().slice(5, 10);
+
+    const [plans, onThisDay, latestMemory, latestClip, letters, goals] = await Promise.all([
+      ctx.db.query("plans").withIndex("by_space_starts", (q) => q.eq("spaceId", args.spaceId)).order("asc").take(4),
+      ctx.db.query("memories").withIndex("by_space_date_key", (q) => q.eq("spaceId", args.spaceId).eq("dateKey", monthDayKey)).take(1),
+      ctx.db.query("memories").withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId)).order("desc").first(),
+      ctx.db.query("clips").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").first(),
+      ctx.db.query("letters").withIndex("by_space_status_unlock", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(4),
+      ctx.db.query("futureGoals").withIndex("by_space_status", (q) => q.eq("spaceId", args.spaceId).eq("status", "active")).take(4),
+    ]);
+
+    const safeLetters = letters
+      .filter((l) => l.status !== "cancelled")
+      .map((l) => sanitizeLetterForMember(l, userId, now))
+      .filter((l): l is NonNullable<typeof l> => l !== null);
+    const visibleGoals = goals.filter(
+      (g) => g.kind === "shared" || g.supportVisibility === "shared" || g.ownerId === userId,
+    );
+
+    return {
+      nextPlan: plans.find((p) => p.stage !== "done" && p.stage !== "cancelled") ?? null,
+      resurfacedMemory: onThisDay[0] ?? latestMemory ?? null,
+      latestClip,
+      featuredLetter: safeLetters.find((l) => l.status === "opened" || l.status === "sealed") ?? null,
+      featuredGoal: visibleGoals[0] ?? null,
+    };
+  },
+});
+
+export const getMonthlyIoUsage = query({
+  args: { spaceId: v.id("spaces") },
+  handler: async (ctx, args) => {
+    await requireMember(ctx, args.spaceId, { allowDisconnectedRead: true });
+    return getMonthlyIoState(ctx);
   },
 });
 

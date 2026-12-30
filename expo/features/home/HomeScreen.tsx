@@ -214,13 +214,17 @@ export function HomeScreen() {
     : null;
 
   const summary = live.homeSummary;
+  const homeFeed = useQuery(
+    api.us.getHomeFeed,
+    isLive && live.spaceId ? { spaceId: live.spaceId } : "skip",
+  );
   const autoGlowEnabled = isLive
     ? live.spaceData?.preferences?.autoRotateLittleWindow ?? true
     : state.autoGlowLittleWindow;
   const liveMemoryGlow = usePaginatedQuery(
     api.memories.listMemories,
     isLive && live.spaceId && autoGlowEnabled ? { spaceId: live.spaceId } : "skip",
-    { initialNumItems: 8 },
+    { initialNumItems: 4 },
   );
   const autoGlowMemPartner = useMemo(() => {
     if (!isLive || !autoGlowEnabled) return null;
@@ -243,7 +247,7 @@ export function HomeScreen() {
       liveMyWindow?.thumbR2Key ?? liveMyWindow?.r2Key,
       autoGlowMemPartner?.thumbR2Key ?? autoGlowMemPartner?.r2Key,
       autoGlowMemSelf?.thumbR2Key ?? autoGlowMemSelf?.r2Key,
-      summary?.resurfacedMemory?.thumbR2Key ?? summary?.resurfacedMemory?.r2Key,
+      homeFeed?.resurfacedMemory?.thumbR2Key ?? homeFeed?.resurfacedMemory?.r2Key,
       live.spaceData?.profile?.avatarR2Key,
       live.spaceData?.partner?.avatarR2Key,
       pendingWelcome?.photoR2Key ?? undefined,
@@ -251,12 +255,12 @@ export function HomeScreen() {
     [
       autoGlowMemPartner,
       autoGlowMemSelf,
+      homeFeed?.resurfacedMemory,
       live.spaceData?.partner?.avatarR2Key,
       live.spaceData?.profile?.avatarR2Key,
       liveMyWindow,
       livePartnerWindow,
       pendingWelcome?.photoR2Key,
-      summary?.resurfacedMemory,
     ],
   );
   const r2Urls = useR2Urls(live.spaceId, r2Keys);
@@ -344,8 +348,8 @@ export function HomeScreen() {
     (autoGlowMemSelf?.thumbR2Key && r2Urls[autoGlowMemSelf.thumbR2Key]) ||
     (autoGlowMemSelf?.r2Key && r2Urls[autoGlowMemSelf.r2Key]);
   const resurfacedUrl =
-    (summary?.resurfacedMemory?.thumbR2Key && r2Urls[summary.resurfacedMemory.thumbR2Key]) ||
-    (summary?.resurfacedMemory?.r2Key && r2Urls[summary.resurfacedMemory.r2Key]);
+    (homeFeed?.resurfacedMemory?.thumbR2Key && r2Urls[homeFeed.resurfacedMemory.thumbR2Key]) ||
+    (homeFeed?.resurfacedMemory?.r2Key && r2Urls[homeFeed.resurfacedMemory.r2Key]);
   const selfAvatarUrl = live.spaceData?.profile?.avatarR2Key
     ? r2Urls[live.spaceData.profile.avatarR2Key]
     : undefined;
@@ -375,21 +379,21 @@ export function HomeScreen() {
           ? { uri: previewPartnerUri.uri }
           : null;
 
-  const nextPlan = isLive ? summary?.nextPlan ?? null : state.plans.find((p) => p.stage !== "done") ?? null;
+  const nextPlan = isLive ? homeFeed?.nextPlan ?? null : state.plans.find((p) => p.stage !== "done") ?? null;
   const resurfacedMemory = isLive
-    ? summary?.resurfacedMemory ?? null
+    ? homeFeed?.resurfacedMemory ?? null
     : state.memories.find((m) => m.onThisDay) ?? state.memories[0] ?? null;
   const featuredLetter = isLive
-    ? summary?.featuredLetter ?? null
+    ? homeFeed?.featuredLetter ?? null
     : state.letters.find((l) => l.status === "ready" || l.status === "sealed") ?? null;
   const featuredGoal = isLive
-    ? summary?.featuredGoal ?? null
+    ? homeFeed?.featuredGoal ?? null
     : state.futureGoals.find((g) => g.status === "active") ?? null;
   const hasClip = isLive
-    ? Boolean(summary?.latestClip)
+    ? Boolean(homeFeed?.latestClip ?? summary?.latestClip)
     : Boolean(state.memories.find((m) => m.isClip));
   const clipTitle = isLive
-    ? summary?.latestClip?.caption || "Your latest clip"
+    ? (homeFeed?.latestClip ?? summary?.latestClip)?.caption || "Your latest clip"
     : state.memories.find((m) => m.isClip)?.title ?? "";
   const hasNewNotification = isLive
     ? Boolean(summary?.hasNewNotification)

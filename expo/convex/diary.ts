@@ -72,17 +72,17 @@ export const listUnifiedDiary = query({
       homePins,
       heartbeatMoments,
     ] = await Promise.all([
-      ctx.db.query("diaryEntries").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(80),
-      ctx.db.query("memories").withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(80),
-      ctx.db.query("clips").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(40),
-      ctx.db.query("letters").withIndex("by_space_status_unlock", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(40),
-      ctx.db.query("plans").withIndex("by_space_starts", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(40),
-      ctx.db.query("futureGoals").withIndex("by_space_status", (q) => q.eq("spaceId", args.spaceId).eq("status", "completed")).take(30),
-      ctx.db.query("gratitude").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(40),
-      ctx.db.query("littleWindows").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(20),
-      ctx.db.query("messages").withIndex("by_space_pinned", (q) => q.eq("spaceId", args.spaceId).eq("pinned", true)).take(30),
-      ctx.db.query("homePins").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(40),
-      ctx.db.query("heartbeatMoments").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(30),
+      ctx.db.query("diaryEntries").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(45),
+      ctx.db.query("memories").withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(45),
+      ctx.db.query("clips").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(20),
+      ctx.db.query("letters").withIndex("by_space_status_unlock", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(20),
+      ctx.db.query("plans").withIndex("by_space_starts", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(20),
+      ctx.db.query("futureGoals").withIndex("by_space_status", (q) => q.eq("spaceId", args.spaceId).eq("status", "completed")).take(15),
+      ctx.db.query("gratitude").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(15),
+      ctx.db.query("littleWindows").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(10),
+      ctx.db.query("messages").withIndex("by_space_pinned", (q) => q.eq("spaceId", args.spaceId).eq("pinned", true)).take(15),
+      ctx.db.query("homePins").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(15),
+      ctx.db.query("heartbeatMoments").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(15),
     ]);
 
     const items: UnifiedDiaryEntry[] = [];

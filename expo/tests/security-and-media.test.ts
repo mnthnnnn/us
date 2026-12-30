@@ -1828,4 +1828,57 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     });
     expect(afterClip2Clean).toEqual([clip2Key, poster2Key]);
   });
+
+  it("24. Enforces strict <500 MB monthly Database I/O safety budget (380 MB soft cron pause + 450 MB hard write cap)", async () => {
+    const t = createTestBackend();
+    const manthan = await signUpUser(t, "budget-m@us.app");
+    const { spaceId } = await manthan.mutation(api.spaces.createSpace, { displayName: "Manthan" });
+
+    // Normal message increments monthly usage cleanly
+    await manthan.mutation(api.chat.sendMessage, {
+      spaceId,
+      clientId: "b-1",
+      type: "text",
+      body: "Checking monthly budget",
+    });
+    const initial = await manthan.query(api.us.getMonthlyIoUsage, { spaceId });
+    expect(initial.totalBytes).toBeGreaterThan(0);
+    expect(initial.isSoftThrottled).toBe(false);
+    expect(initial.isHardCapped).toBe(false);
+
+    // At 380 MB soft threshold: background crons skip without touching extra DB rows
+    const monthKey = new Date().toISOString().slice(0, 7);
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("usageBudgets")
+        .withIndex("by_month", (q) => q.eq("monthKey", monthKey))
+        .unique();
+      if (row) {
+        await ctx.db.patch(row._id, { totalEstimatedBytes: 381 * 1024 * 1024 });
+      }
+    });
+    const skippedCron = await t.mutation(internal.letters.unlockDueLetters, {});
+    expect((skippedCron as { skippedForBudget?: boolean }).skippedForBudget).toBe(true);
+    const activeSpacesWhenThrottled = await t.query(internal.exports.listActiveSpaceIds, {});
+    expect(activeSpacesWhenThrottled).toEqual([]);
+
+    // At 450 MB hard cap (50 MB safety cushion below 500 MB): burst writes fail cleanly
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("usageBudgets")
+        .withIndex("by_month", (q) => q.eq("monthKey", monthKey))
+        .unique();
+      if (row) {
+        await ctx.db.patch(row._id, { totalEstimatedBytes: 450 * 1024 * 1024 });
+      }
+    });
+    await expect(
+      manthan.mutation(api.chat.sendMessage, {
+        spaceId,
+        clientId: "b-2",
+        type: "text",
+        body: "Should halt before 500 MB",
+      }),
+    ).rejects.toThrow(/450 MB \/ 500 MB/);
+  });
 });

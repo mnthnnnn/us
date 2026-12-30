@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, mutation, query } from "./_generated/server";
 import { readConvexEnv } from "./lib/r2";
+import { enforceAndTrackIoBudget, IO_WEIGHTS } from "./lib/ioBudget";
 import {
   formatDateKey,
   getLocalHour,
@@ -365,6 +366,8 @@ export const sendExpoPush = internalAction({
 export const sendGentleDailyReminders = internalMutation({
   args: {},
   handler: async (ctx) => {
+    const budget = await enforceAndTrackIoBudget(ctx, IO_WEIGHTS.cronTick, { tier: "soft" });
+    if (!budget.allowed) return { dispatched: 0, skippedForBudget: true };
     const now = Date.now();
     const prefsList = await ctx.db.query("preferences").take(200);
     let dispatched = 0;
@@ -430,6 +433,8 @@ export const sendGentleDailyReminders = internalMutation({
 export const sendPlanReminders = internalMutation({
   args: {},
   handler: async (ctx) => {
+    const budget = await enforceAndTrackIoBudget(ctx, IO_WEIGHTS.cronTick, { tier: "soft" });
+    if (!budget.allowed) return { sent: 0, skippedForBudget: true };
     const now = Date.now();
     const horizon = now + 24 * 60 * 60 * 1000;
     const plans = await ctx.db
@@ -471,6 +476,8 @@ export const sendPlanReminders = internalMutation({
 export const expirePresenceStatuses = internalMutation({
   args: {},
   handler: async (ctx) => {
+    const budget = await enforceAndTrackIoBudget(ctx, IO_WEIGHTS.cronTick, { tier: "soft" });
+    if (!budget.allowed) return { updated: 0, skippedForBudget: true };
     const now = Date.now();
     const expired = await ctx.db
       .query("presence")

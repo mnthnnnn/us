@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { mutation, query } from "./_generated/server";
 import { assertSpaceObjectKey } from "./lib/r2";
+import { enforceAndTrackIoBudget, IO_WEIGHTS } from "./lib/ioBudget";
 import { checkRateLimit, getPartnerUserId, requireMember } from "./lib/security";
 
 const DOODLE_PROMPTS = [
@@ -37,7 +38,7 @@ export const getActiveDoodle = query({
         .query("doodleStrokes")
         .withIndex("by_doodle_created", (q) => q.eq("doodleId", doodle._id))
         .order("asc")
-        .take(250),
+        .take(100),
       ctx.db
         .query("doodleCursors")
         .withIndex("by_doodle_user", (q) => q.eq("doodleId", doodle._id))
@@ -116,6 +117,7 @@ export const addStroke = mutation({
   },
   handler: async (ctx, args) => {
     const { userId } = await requireMember(ctx, args.spaceId);
+    await enforceAndTrackIoBudget(ctx, IO_WEIGHTS.doodleStroke);
     const now = Date.now();
 
     let doodleId = args.doodleId;
@@ -273,6 +275,7 @@ export const invitePartnerToDoodle = mutation({
   args: { spaceId: v.id("spaces") },
   handler: async (ctx, args) => {
     const { userId } = await requireMember(ctx, args.spaceId);
+    await enforceAndTrackIoBudget(ctx, IO_WEIGHTS.doodleStroke);
     const now = Date.now();
     await checkRateLimit(ctx, `doodle:invite:${args.spaceId}:${userId}`, 6, 30 * 60 * 1000, now);
     const partnerId = await getPartnerUserId(ctx, args.spaceId, userId);

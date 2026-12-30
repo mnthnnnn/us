@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { assertSpaceObjectKey } from "./lib/r2";
+import { enforceAndTrackIoBudget, IO_WEIGHTS } from "./lib/ioBudget";
 import {
   getPartnerUserId,
   requireMember,
@@ -238,6 +239,8 @@ export const openUnlockedLetter = mutation({
 export const unlockDueLetters = internalMutation({
   args: {},
   handler: async (ctx) => {
+    const budget = await enforceAndTrackIoBudget(ctx, IO_WEIGHTS.cronTick, { tier: "soft" });
+    if (!budget.allowed) return { unlockedCount: 0, skippedForBudget: true };
     const now = Date.now();
     const due = await ctx.db
       .query("letters")

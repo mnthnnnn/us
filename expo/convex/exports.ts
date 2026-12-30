@@ -14,6 +14,7 @@ import {
   putR2Object,
 } from "./lib/r2";
 import { generateScrapbookPdfBytes } from "./lib/pdf";
+import { enforceAndTrackIoBudget, getMonthlyIoState, IO_WEIGHTS } from "./lib/ioBudget";
 import { createZipArchive, type ZipEntryInput } from "./lib/zip";
 import { requireMember, sanitizeLetterForMember } from "./lib/security";
 import { encodeUtf8 } from "./lib/webcrypto";
@@ -155,6 +156,7 @@ export const recordBackupResult = internalMutation({
     expiresAt: v.number(),
   },
   handler: async (ctx, args) => {
+    await enforceAndTrackIoBudget(ctx, IO_WEIGHTS.weeklyBackup, { tier: "soft" });
     return ctx.db.insert("exports", {
       spaceId: args.spaceId,
       requestedBy: args.requestedBy,
@@ -171,6 +173,8 @@ export const recordBackupResult = internalMutation({
 export const listActiveSpaceIds = internalQuery({
   args: {},
   handler: async (ctx) => {
+    const budget = await getMonthlyIoState(ctx);
+    if (budget.isSoftThrottled) return [];
     const spaces = await ctx.db.query("spaces").take(100);
     const active: typeof spaces[number]["_id"][] = [];
     for (const s of spaces) {

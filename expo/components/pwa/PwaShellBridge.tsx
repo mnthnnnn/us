@@ -1,4 +1,4 @@
-import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { usePathname, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
@@ -9,7 +9,7 @@ import { api } from "@/convex/_generated/api";
 import { getLocalHour } from "@/convex/lib/security";
 import { heartbeatHaptic, setHapticPreferences, tick } from "@/lib/haptics";
 import { armWebAudio, setSoundPreferences } from "@/lib/sound";
-import { useLiveChat, useLiveUs } from "@/lib/useLiveUs";
+import { useLiveUs } from "@/lib/useLiveUs";
 import {
   subscribeToWebPushFromUserTap,
   syncDirectAppBadge,
@@ -31,16 +31,15 @@ export function PwaShellBridge() {
   const router = useRouter();
   const pathname = usePathname();
   const live = useLiveUs();
-  const liveChat = useLiveChat();
   const [waitingWorker, setWaitingWorker] = useState<{ postMessage: (msg: unknown) => void } | null>(
     null,
   );
   const [dismissed, setDismissed] = useState(false);
 
   const msgSeededSpaceRef = useRef<string | null>(null);
-  const knownMsgIdsRef = useRef<Set<string>>(new Set());
+  const lastAlertedMsgIdRef = useRef<string | null>(null);
   const notifSeededSpaceRef = useRef<string | null>(null);
-  const knownNotifIdsRef = useRef<Set<string>>(new Set());
+  const lastAlertedNotifIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     return armWebAudio();
@@ -85,30 +84,28 @@ export function PwaShellBridge() {
     }
   }, [live.isLive, live.spaceData?.preferences, live.spaceData?.space]);
 
-  const recentNotifications = usePaginatedQuery(
-    api.notifications.listNotifications,
-    live.isLive && live.spaceId ? { spaceId: live.spaceId } : "skip",
-    { initialNumItems: 5 },
-  );
+  const latestIncomingMessage = live.homeSummary?.latestIncomingMessage;
+  const latestUnreadNotification = live.homeSummary?.latestUnreadNotification;
+  const directBadgeCount = live.homeSummary?.directBadgeCount;
 
   useEffect(() => {
-    if (!live.isLive || !live.spaceId || !live.userId) return;
-    if (liveChat.chatStatus === "LoadingFirstPage") return;
-
+    if (!live.isLive || !live.spaceId || !live.userId || live.homeSummary === undefined) return;
     if (msgSeededSpaceRef.current !== live.spaceId) {
       msgSeededSpaceRef.current = live.spaceId;
-      // Seed historical messages so cold-start doesn't replay old inbox items,
-      // while keeping brand-new messages created right around/after mount eligible for top alert.
       const cutoff = Date.now() - 2500;
-      knownMsgIdsRef.current = new Set(
-        liveChat.chatMessages
-          .filter((m) => m.createdAt < cutoff || m.authorId === live.userId || Boolean(m.seenAt))
-          .map((m) => m._id),
-      );
-      if (liveChat.chatMessages.every((m) => knownMsgIdsRef.current.has(m._id))) {
+      if (
+        latestIncomingMessage &&
+        (latestIncomingMessage.createdAt < cutoff ||
+          latestIncomingMessage.authorId === live.userId ||
+          Boolean(latestIncomingMessage.seenAt))
+      ) {
+        lastAlertedMsgIdRef.current = latestIncomingMessage._id;
         return;
       }
     }
+
+    if (!latestIncomingMessage || lastAlertedMsgIdRef.current === latestIncomingMessage._id) return;
+    lastAlertedMsgIdRef.current = latestIncomingMessage._id;
 
     const inChat = pathname === "/chat" || pathname === "/(tabs)/chat";
     const prefs = live.spaceData?.preferences;
@@ -121,43 +118,50 @@ export function PwaShellBridge() {
           : h >= prefs.quietHoursStartHour && h < prefs.quietHoursEndHour;
     }
 
-    for (const msg of liveChat.chatMessages) {
-      if (knownMsgIdsRef.current.has(msg._id)) continue;
-      knownMsgIdsRef.current.add(msg._id);
-      if (msg.authorId !== live.userId && !msg.seenAt && !inChat && !inQuiet) {
-        tick();
-        const preview =
-          msg.type === "photo"
-            ? "Sent a photo"
-            : msg.type === "voice"
-              ? "Sent a voice note"
-              : msg.body || "Sent a message";
-        showIncomingTopAlert({
-          title: `${live.partnerName} sent a message`,
-          body: preview,
-          route: "/(tabs)/chat",
-          kind: "message",
-        });
-      }
+    if (
+      latestIncomingMessage.authorId !== live.userId &&
+      !latestIncomingMessage.seenAt &&
+      !inChat &&
+      !inQuiet
+    ) {
+      tick();
+      const preview =
+        latestIncomingMessage.type === "photo"
+          ? "Sent a photo"
+          : latestIncomingMessage.type === "voice"
+            ? "Sent a voice note"
+            : latestIncomingMessage.body || "Sent a message";
+      showIncomingTopAlert({
+        title: `${live.partnerName} sent a message`,
+        body: preview,
+        route: "/(tabs)/chat",
+        kind: "message",
+      });
     }
-  }, [liveChat.chatMessages, liveChat.chatStatus, live.isLive, live.partnerName, live.spaceData?.preferences, live.spaceId, live.userId, pathname]);
+  }, [
+    latestIncomingMessage,
+    live.homeSummary,
+    live.isLive,
+    live.partnerName,
+    live.spaceData?.preferences,
+    live.spaceId,
+    live.userId,
+    pathname,
+  ]);
 
   useEffect(() => {
-    if (!live.isLive || !live.spaceId || !live.userId) return;
-    if (recentNotifications.status === "LoadingFirstPage") return;
-
+    if (!live.isLive || !live.spaceId || !live.userId || live.homeSummary === undefined) return;
     if (notifSeededSpaceRef.current !== live.spaceId) {
       notifSeededSpaceRef.current = live.spaceId;
       const cutoff = Date.now() - 2500;
-      knownNotifIdsRef.current = new Set(
-        recentNotifications.results
-          .filter((n) => n.createdAt < cutoff || Boolean(n.readAt))
-          .map((n) => n._id),
-      );
-      if (recentNotifications.results.every((n) => knownNotifIdsRef.current.has(n._id))) {
+      if (latestUnreadNotification && latestUnreadNotification.createdAt < cutoff) {
+        lastAlertedNotifIdRef.current = latestUnreadNotification._id;
         return;
       }
     }
+
+    if (!latestUnreadNotification || lastAlertedNotifIdRef.current === latestUnreadNotification._id) return;
+    lastAlertedNotifIdRef.current = latestUnreadNotification._id;
 
     const prefs = live.spaceData?.preferences;
     let inQuiet = false;
@@ -168,28 +172,24 @@ export function PwaShellBridge() {
           ? h >= prefs.quietHoursStartHour || h < prefs.quietHoursEndHour
           : h >= prefs.quietHoursStartHour && h < prefs.quietHoursEndHour;
     }
+    if (inQuiet && latestUnreadNotification.category !== "security") return;
 
-    for (const n of recentNotifications.results) {
-      if (knownNotifIdsRef.current.has(n._id)) continue;
-      knownNotifIdsRef.current.add(n._id);
-      if (n.readAt) continue;
-      if (n.category === "message" || n.category === "call") continue;
-      if (inQuiet && n.category !== "security") continue;
-      if (n.category === "ping") heartbeatHaptic();
-      else tick();
-      showIncomingTopAlert({
-        title: `Us · ${n.category.replace(/_/g, " ")}`,
-        body: n.genericBody,
-        route: n.targetRoute,
-        kind: n.category === "ping" ? "ping" : "general",
-      });
-    }
-  }, [live.isLive, live.spaceData?.preferences, live.spaceId, live.userId, pathname, recentNotifications.results, recentNotifications.status]);
-
-  const directBadgeCount = useQuery(
-    api.notifications.getDirectBadgeCount,
-    live.isLive && live.spaceId ? { spaceId: live.spaceId } : "skip",
-  );
+    if (latestUnreadNotification.category === "ping") heartbeatHaptic();
+    else tick();
+    showIncomingTopAlert({
+      title: `Us · ${latestUnreadNotification.category.replace(/_/g, " ")}`,
+      body: latestUnreadNotification.genericBody,
+      route: latestUnreadNotification.targetRoute,
+      kind: latestUnreadNotification.category === "ping" ? "ping" : "general",
+    });
+  }, [
+    latestUnreadNotification,
+    live.homeSummary,
+    live.isLive,
+    live.spaceData?.preferences,
+    live.spaceId,
+    live.userId,
+  ]);
   const vapidPublicKey = useQuery(
     api.notifications.getVapidPublicKey,
     live.isAuthenticated ? {} : "skip",

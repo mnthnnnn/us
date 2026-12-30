@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { mutation, query } from "./_generated/server";
 import { assertSpaceObjectKey } from "./lib/r2";
+import { enforceAndTrackIoBudget, IO_WEIGHTS } from "./lib/ioBudget";
 import { getPartnerUserId, requireMember } from "./lib/security";
 
 export const listMessages = query({
@@ -208,6 +209,7 @@ export const sendMessage = mutation({
     const { userId } = await requireMember(ctx, args.spaceId);
     if (args.r2Key) assertSpaceObjectKey(args.spaceId, args.r2Key);
     if (args.thumbR2Key) assertSpaceObjectKey(args.spaceId, args.thumbR2Key);
+    await enforceAndTrackIoBudget(ctx, IO_WEIGHTS.chatMessage);
     const now = Date.now();
 
     // Run duplicate check, partner lookup, and optional reply target fetch in parallel.

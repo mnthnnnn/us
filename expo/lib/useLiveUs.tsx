@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAction, useConvexAuth, useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { usePathname } from "expo-router";
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Platform } from "react-native";
 
@@ -30,9 +31,6 @@ function getDeviceLabel(): string {
 function useSpaceQuery(enabled: boolean) {
   return useQuery(api.spaces.getMySpace, enabled ? {} : "skip");
 }
-function useTodayQuery(spaceId: Id<"spaces"> | undefined) {
-  return useQuery(api.days.getTodayState, spaceId ? { spaceId } : "skip");
-}
 function useWindowsQuery(spaceId: Id<"spaces"> | undefined) {
   return useQuery(api.days.getLittleWindows, spaceId ? { spaceId } : "skip");
 }
@@ -60,7 +58,7 @@ export interface LiveSpaceContextValue {
   selfName: string;
   partnerName: string;
   spaceData: ReturnType<typeof useSpaceQuery> | undefined;
-  todayState: ReturnType<typeof useTodayQuery> | undefined;
+  todayState: undefined;
   littleWindows: ReturnType<typeof useWindowsQuery> | undefined;
   presenceList: ReturnType<typeof usePresenceQuery> | undefined;
   homeSummary: ReturnType<typeof useHomeSummaryQuery> | undefined;
@@ -149,7 +147,9 @@ function LiveChatBridge({
   spaceId: Id<"spaces"> | undefined;
   children: ReactNode;
 }) {
-  const chatPaginated = useChatPaginatedQuery(spaceId);
+  const pathname = usePathname();
+  const inChat = pathname === "/chat" || pathname === "/(tabs)/chat";
+  const chatPaginated = useChatPaginatedQuery(inChat ? spaceId : undefined);
   const value = useMemo<LiveChatContextValue>(
     () => ({
       chatMessages: chatPaginated.results,
@@ -172,14 +172,12 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
   const userId = spaceData?.userId;
   const isLive = Boolean(isAuthenticated && spaceId);
 
-  const todayState = useTodayQuery(spaceId);
   const littleWindows = useWindowsQuery(spaceId);
   const presenceList = usePresenceQuery(spaceId);
   const homeSummary = useHomeSummaryQuery(spaceId);
 
   const registerToken = useMutation(api.notifications.registerPushToken);
   const registerDevice = useMutation(api.spaces.registerDeviceSession);
-  const ensureTodayQuestion = useMutation(api.days.ensureTodayQuestion);
 
   const sendPing = useMutation(api.days.sendPing);
   const submitAnswer = useMutation(api.days.submitAnswer);
@@ -200,7 +198,6 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
   const addMemory = useMutation(api.memories.addMemory);
   const requestUploadUrl = useAction(api.media.requestUploadUrl);
 
-  const ensuredDateRef = useRef<string | null>(null);
   const registeredSessionRef = useRef<string | null>(null);
   const initialPresenceRef = useRef<string | null>(null);
 
@@ -249,15 +246,6 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
     }
   }, [isLive, presenceList, spaceId, updatePresence, userId]);
 
-  useEffect(() => {
-    if (!isLive || !spaceId || todayState !== null) return;
-    const tz = spaceData?.preferences?.timezone ?? "Asia/Kolkata";
-    const key = `${spaceId}:${tz}`;
-    if (ensuredDateRef.current === key) return;
-    ensuredDateRef.current = key;
-    void ensureTodayQuestion({ spaceId, timezone: tz }).catch(() => {});
-  }, [ensureTodayQuestion, isLive, spaceData?.preferences?.timezone, spaceId, todayState]);
-
   const selfName = spaceData?.profile?.displayName ?? "You";
   const partnerName = spaceData?.partner?.displayName ?? "Your partner";
 
@@ -272,7 +260,7 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
       selfName,
       partnerName,
       spaceData,
-      todayState,
+      todayState: undefined,
       littleWindows,
       presenceList,
       homeSummary,
@@ -327,7 +315,6 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
       spaceData,
       spaceId,
       submitAnswer,
-      todayState,
       toggleReaction,
       updatePresence,
       userId,

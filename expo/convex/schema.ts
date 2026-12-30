@@ -788,4 +788,11 @@ export default defineSchema({
   })
     .index("by_space_status_show", ["spaceId", "status", "showFromAt"])
     .index("by_space_created", ["spaceId", "createdAt"]),
+
+  usageBudgets: defineTable({
+    monthKey: v.string(),
+    totalEstimatedBytes: v.number(),
+    opsCount: v.number(),
+    updatedAt: v.number(),
+  }).index("by_month", ["monthKey"]),
 });

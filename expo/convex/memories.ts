@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { mutation, query } from "./_generated/server";
 import { assertSpaceObjectKey } from "./lib/r2";
+import { enforceAndTrackIoBudget, IO_WEIGHTS } from "./lib/ioBudget";
 import { getPartnerUserId, requireMember } from "./lib/security";
 
 export const listMemories = query({
@@ -146,6 +147,7 @@ export const addMemory = mutation({
     const { userId } = await requireMember(ctx, args.spaceId);
     if (args.r2Key) assertSpaceObjectKey(args.spaceId, args.r2Key);
     if (args.thumbR2Key) assertSpaceObjectKey(args.spaceId, args.thumbR2Key);
+    await enforceAndTrackIoBudget(ctx, IO_WEIGHTS.mediaUpload);
     const now = Date.now();
     const taken = args.takenAt ?? now;
     const dateKey = new Date(taken).toISOString().slice(5, 10);
@@ -266,6 +268,7 @@ export const addClip = mutation({
     const { userId } = await requireMember(ctx, args.spaceId);
     assertSpaceObjectKey(args.spaceId, args.r2Key);
     assertSpaceObjectKey(args.spaceId, args.posterR2Key);
+    await enforceAndTrackIoBudget(ctx, IO_WEIGHTS.mediaUpload);
     const now = Date.now();
     const id = await ctx.db.insert("clips", {
       spaceId: args.spaceId,
