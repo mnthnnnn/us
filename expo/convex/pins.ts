@@ -182,6 +182,17 @@ export const updateHomePin = mutation({
       throw new Error("Auto-expire time must be after the show-from date.");
     }
 
+    const removedKeys: string[] = [];
+    if (args.clearMedia) {
+      if (pin.r2Key) removedKeys.push(pin.r2Key);
+      if (pin.thumbR2Key) removedKeys.push(pin.thumbR2Key);
+      if (pin.voiceR2Key) removedKeys.push(pin.voiceR2Key);
+    } else {
+      if (args.r2Key && pin.r2Key && args.r2Key !== pin.r2Key) removedKeys.push(pin.r2Key);
+      if (args.thumbR2Key && pin.thumbR2Key && args.thumbR2Key !== pin.thumbR2Key) removedKeys.push(pin.thumbR2Key);
+      if (args.voiceR2Key && pin.voiceR2Key && args.voiceR2Key !== pin.voiceR2Key) removedKeys.push(pin.voiceR2Key);
+    }
+
     await ctx.db.patch(pin._id, {
       body,
       occasion: args.occasion ?? pin.occasion,
@@ -193,6 +204,13 @@ export const updateHomePin = mutation({
       expiresAt: nextExpiresAt,
       updatedAt: now,
     });
+
+    if (removedKeys.length > 0) {
+      await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
+        spaceId: args.spaceId,
+        candidateKeys: removedKeys,
+      });
+    }
 
     return { updated: true };
   },

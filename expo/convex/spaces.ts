@@ -419,6 +419,11 @@ export const updateProfile = mutation({
       updatedAt: now,
     };
 
+    const previousAvatarKey =
+      args.avatarR2Key !== undefined && existing?.avatarR2Key && existing.avatarR2Key !== args.avatarR2Key
+        ? existing.avatarR2Key
+        : null;
+
     if (existing) {
       await ctx.db.patch(existing._id, profilePatch);
     } else {
@@ -427,6 +432,13 @@ export const updateProfile = mutation({
         timezone: args.timezone?.trim() || "Asia/Kolkata",
         ...profilePatch,
         createdAt: now,
+      });
+    }
+
+    if (previousAvatarKey) {
+      await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
+        spaceId: args.spaceId,
+        candidateKeys: [previousAvatarKey],
       });
     }
     return { updated: true };

@@ -469,7 +469,16 @@ export const deleteDiaryEntry = mutation({
     const doc = await ctx.db.get(id);
     if (!doc || doc.spaceId !== args.spaceId) throw new Error("Diary entry not found.");
     if (doc.authorId !== userId) throw new Error("Forbidden: only the author can delete this entry.");
+    const candidateKeys = [doc.r2Key, doc.thumbR2Key, doc.voiceR2Key].filter(
+      (k): k is string => Boolean(k),
+    );
     await ctx.db.delete(id);
+    if (candidateKeys.length > 0) {
+      await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
+        spaceId: args.spaceId,
+        candidateKeys,
+      });
+    }
     return { deleted: true };
   },
 });

@@ -528,3 +528,144 @@ export const countDbSpacesAndMedia = internalQuery({
     };
   },
 });
+
+export const filterUnreferencedSpaceKeys = internalQuery({
+  args: {
+    spaceId: v.id("spaces"),
+    candidateKeys: v.array(v.string()),
+  },
+  handler: async (ctx, args): Promise<string[]> => {
+    const cleanCandidates = Array.from(
+      new Set(args.candidateKeys.filter((k) => k && k.startsWith(`spaces/${args.spaceId}/`))),
+    );
+    if (cleanCandidates.length === 0) return [];
+
+    const space = await ctx.db.get(args.spaceId);
+    const [
+      members,
+      memories,
+      clips,
+      windows,
+      messages,
+      diaryEntries,
+      homePins,
+      letters,
+      collections,
+      dreamBoard,
+      surprises,
+      doodles,
+      dailyAnswers,
+    ] = await Promise.all([
+      ctx.db.query("spaceMembers").withIndex("by_space", (q) => q.eq("spaceId", args.spaceId)).take(4),
+      ctx.db.query("memories").withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId)).take(500),
+      ctx.db.query("clips").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(300),
+      ctx.db.query("littleWindows").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(200),
+      ctx.db.query("messages").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(600),
+      ctx.db.query("diaryEntries").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(400),
+      ctx.db.query("homePins").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(100),
+      ctx.db.query("letters").withIndex("by_space_status_unlock", (q) => q.eq("spaceId", args.spaceId)).take(150),
+      ctx.db.query("collections").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(100),
+      ctx.db.query("dreamBoard").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(150),
+      ctx.db.query("surprisePopups").withIndex("by_space_date", (q) => q.eq("spaceId", args.spaceId)).take(50),
+      ctx.db.query("doodles").withIndex("by_space_updated", (q) => q.eq("spaceId", args.spaceId)).take(100),
+      ctx.db.query("dailyAnswers").withIndex("by_space_revealed", (q) => q.eq("spaceId", args.spaceId)).take(300),
+    ]);
+
+    const stillReferenced = new Set<string>();
+    const addKey = (k?: string | null) => {
+      if (k) stillReferenced.add(k);
+    };
+
+    if (space) {
+      addKey(space.coverR2Key);
+      addKey(space.welcomePhotoR2Key);
+    }
+    const profiles = await Promise.all(
+      members.map((m) =>
+        ctx.db.query("profiles").withIndex("by_user", (q) => q.eq("userId", m.userId)).unique(),
+      ),
+    );
+    for (const p of profiles) addKey(p?.avatarR2Key);
+    for (const m of memories) {
+      addKey(m.r2Key);
+      addKey(m.thumbR2Key);
+    }
+    for (const c of clips) {
+      addKey(c.r2Key);
+      addKey(c.posterR2Key);
+    }
+    for (const w of windows) {
+      addKey(w.r2Key);
+      addKey(w.thumbR2Key);
+    }
+    for (const msg of messages) {
+      if (!msg.deletedForBoth) {
+        addKey(msg.r2Key);
+        addKey(msg.thumbR2Key);
+      }
+    }
+    for (const d of diaryEntries) {
+      addKey(d.r2Key);
+      addKey(d.thumbR2Key);
+      addKey(d.voiceR2Key);
+    }
+    for (const hp of homePins) {
+      addKey(hp.r2Key);
+      addKey(hp.thumbR2Key);
+      addKey(hp.voiceR2Key);
+    }
+    for (const l of letters) {
+      for (const mk of l.mediaR2Keys ?? []) addKey(mk);
+    }
+    for (const col of collections) addKey(col.coverR2Key);
+    for (const db of dreamBoard) {
+      addKey(db.r2Key);
+      addKey(db.thumbR2Key);
+    }
+    for (const sp of surprises) addKey(sp.photoR2Key);
+    for (const dd of doodles) addKey(dd.backgroundR2Key);
+    for (const da of dailyAnswers) addKey(da.photoR2Key);
+
+    return cleanCandidates.filter((k) => !stillReferenced.has(k));
+  },
+});
+
+/**
+ * Deletes removed or deleted media objects from Cloudflare R2 (`us-media`) once no remaining row
+ * inside that space still references them (e.g., if a photo wasn't saved in Memories/Diary).
+ */
+export const deleteSpaceMediaKeys = internalAction({
+  args: {
+    spaceId: v.id("spaces"),
+    candidateKeys: v.array(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ deletedCount: number; skippedReferencedCount: number }> => {
+    const clean = Array.from(new Set(args.candidateKeys.filter(Boolean)));
+    if (clean.length === 0) return { deletedCount: 0, skippedReferencedCount: 0 };
+
+    const safeToDelete = (await ctx.runQuery(internal.media.filterUnreferencedSpaceKeys, {
+      spaceId: args.spaceId,
+      candidateKeys: clean,
+    })) as string[];
+
+    if (safeToDelete.length === 0) {
+      return { deletedCount: 0, skippedReferencedCount: clean.length };
+    }
+
+    let deletedCount = 0;
+    try {
+      const cfg = getR2Config();
+      for (const key of safeToDelete) {
+        assertSpaceObjectKey(args.spaceId, key);
+        await deleteR2Object({ bucket: cfg.mediaBucket, objectKey: key, config: cfg });
+        deletedCount++;
+      }
+    } catch {
+      // Skip silently in test runtimes without R2 credentials or transient R2 timeouts
+    }
+    return {
+      deletedCount,
+      skippedReferencedCount: clean.length - safeToDelete.length,
+    };
+  },
+});

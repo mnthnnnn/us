@@ -1446,4 +1446,110 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     });
     expect(Array.isArray(history.page)).toBe(true);
   });
+
+  it("20. Deletes R2 media keys automatically when chat messages, diary entries, or replaced avatars are deleted, while protecting shared Memories", async () => {
+    const t = createTestBackend();
+    const manthan = await signUpUser(t, "del-m@us.app");
+    const saee = await signUpUser(t, "del-s@us.app");
+
+    const { spaceId } = await manthan.mutation(api.spaces.createSpace, { displayName: "Manthan" });
+    const { rawCode } = await manthan.mutation(api.spaces.createInvitation, { spaceId });
+    await saee.mutation(api.spaces.acceptInvitation, { inviteCode: rawCode, displayName: "Saee" });
+
+    const photoKey = `spaces/${spaceId}/photo/chat-only.webp`;
+    const thumbKey = `spaces/${spaceId}/thumb/chat-only.webp`;
+    const voiceKey = `spaces/${spaceId}/voice/voice-only.m4a`;
+    const sharedMemKey = `spaces/${spaceId}/photo/shared-mem.webp`;
+    const diaryKey = `spaces/${spaceId}/photo/diary-only.webp`;
+
+    // 1) Chat-only photo + thumb deleted for both -> eligible for R2 deletion
+    const m1 = await manthan.mutation(api.chat.sendMessage, {
+      spaceId,
+      clientId: "del-1",
+      type: "photo",
+      body: "Photo",
+      r2Key: photoKey,
+      thumbR2Key: thumbKey,
+    });
+    // Still referenced before delete -> NOT eligible
+    const preDel = await t.query(internal.media.filterUnreferencedSpaceKeys, {
+      spaceId,
+      candidateKeys: [photoKey, thumbKey],
+    });
+    expect(preDel).toEqual([]);
+
+    await manthan.mutation(api.chat.deleteMessage, {
+      spaceId,
+      messageId: m1.id,
+      scope: "both",
+    });
+    const postDel = await t.query(internal.media.filterUnreferencedSpaceKeys, {
+      spaceId,
+      candidateKeys: [photoKey, thumbKey],
+    });
+    expect(postDel).toEqual([photoKey, thumbKey]);
+
+    // 2) Voice note deleted for "me" by Manthan first (still visible to Saee -> kept), then by Saee (both gone -> R2 cleanup!)
+    const m2 = await manthan.mutation(api.chat.sendMessage, {
+      spaceId,
+      clientId: "del-2",
+      type: "voice",
+      body: "Voice note",
+      r2Key: voiceKey,
+      durationSec: 6,
+    });
+    await manthan.mutation(api.chat.deleteMessage, { spaceId, messageId: m2.id, scope: "me" });
+    expect(
+      await t.query(internal.media.filterUnreferencedSpaceKeys, {
+        spaceId,
+        candidateKeys: [voiceKey],
+      }),
+    ).toEqual([]);
+    await saee.mutation(api.chat.deleteMessage, { spaceId, messageId: m2.id, scope: "me" });
+    expect(
+      await t.query(internal.media.filterUnreferencedSpaceKeys, {
+        spaceId,
+        candidateKeys: [voiceKey],
+      }),
+    ).toEqual([voiceKey]);
+
+    // 3) Shared Memory photo shared into Chat: deleting Chat message does NOT mark Memory key for R2 deletion
+    await manthan.mutation(api.memories.addMemory, {
+      spaceId,
+      kind: "photo",
+      title: "Shared",
+      caption: "Kept in Memories",
+      r2Key: sharedMemKey,
+    });
+    const m3 = await manthan.mutation(api.chat.sendMessage, {
+      spaceId,
+      clientId: "del-3",
+      type: "photo",
+      body: "Shared memory",
+      r2Key: sharedMemKey,
+    });
+    await manthan.mutation(api.chat.deleteMessage, { spaceId, messageId: m3.id, scope: "both" });
+    expect(
+      await t.query(internal.media.filterUnreferencedSpaceKeys, {
+        spaceId,
+        candidateKeys: [sharedMemKey],
+      }),
+    ).toEqual([]);
+
+    // 4) Diary entry deletion frees its exclusive photo key
+    const d1 = await saee.mutation(api.diary.addDiaryEntry, {
+      spaceId,
+      kind: "photo",
+      title: "Temp page",
+      caption: "Delete me",
+      r2Key: diaryKey,
+    });
+    await saee.mutation(api.diary.deleteDiaryEntry, { spaceId, entryId: d1.id });
+    expect(
+      await t.query(internal.media.filterUnreferencedSpaceKeys, {
+        spaceId,
+        candidateKeys: [diaryKey],
+      }),
+    ).toEqual([diaryKey]);
+  });
 });

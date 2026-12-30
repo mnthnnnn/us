@@ -295,12 +295,44 @@ export const deleteMessage = mutation({
     const msg = await ctx.db.get(args.messageId);
     if (!msg || msg.spaceId !== args.spaceId) throw new Error("Message not found.");
 
+    const candidateKeys = [msg.r2Key, msg.thumbR2Key].filter(
+      (k): k is string => Boolean(k),
+    );
+
     if (args.scope === "me") {
       const current = msg.deletedForUserIds ?? [];
-      if (!current.includes(userId)) {
-        await ctx.db.patch(msg._id, { deletedForUserIds: [...current, userId] });
+      const nextDeleted = current.includes(userId) ? current : [...current, userId];
+
+      const activeMembers = await ctx.db
+        .query("spaceMembers")
+        .withIndex("by_space_state", (q) =>
+          q.eq("spaceId", args.spaceId).eq("state", "active"),
+        )
+        .take(2);
+      const everyoneDeleted =
+        activeMembers.length > 0 &&
+        activeMembers.every((m) => nextDeleted.includes(m.userId));
+
+      await ctx.db.patch(msg._id, {
+        deletedForUserIds: nextDeleted,
+        ...(everyoneDeleted
+          ? {
+              deletedForBoth: true,
+              body: "Message deleted",
+              r2Key: undefined,
+              thumbR2Key: undefined,
+              pinned: false,
+            }
+          : {}),
+      });
+
+      if (everyoneDeleted && candidateKeys.length > 0) {
+        await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
+          spaceId: args.spaceId,
+          candidateKeys,
+        });
       }
-      return { deleted: "me" };
+      return { deleted: everyoneDeleted ? "both" : "me" };
     }
 
     if (msg.authorId !== userId) {
@@ -313,6 +345,13 @@ export const deleteMessage = mutation({
       thumbR2Key: undefined,
       pinned: false,
     });
+
+    if (candidateKeys.length > 0) {
+      await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
+        spaceId: args.spaceId,
+        candidateKeys,
+      });
+    }
     return { deleted: "both" };
   },
 });
