@@ -4,7 +4,16 @@ import { useQuery } from "convex/react";
 import { LinearGradient } from "expo-linear-gradient";
 import { usePathname, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type ComponentRef,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AppState,
   Keyboard,
@@ -69,7 +78,7 @@ import { reportTabScroll, setTabBarHidden } from "@/lib/tab-scroll";
 import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
 import { useR2Urls } from "@/lib/useR2Urls";
-import { useSpaceAvatars } from "@/lib/useSpaceAvatars";
+import { useSpaceAvatars, type AvatarImageSource } from "@/lib/useSpaceAvatars";
 
 const SPEEDS = ["1x", "1.5x", "2x"] as const;
 
@@ -78,6 +87,674 @@ type LiveDisplayMsg = ChatMessageItem & {
   thumbR2Key?: string;
   replyPreviewText?: string;
 };
+
+type BubbleProps = {
+  msg: LiveDisplayMsg;
+  mine: boolean;
+  partnerName: string;
+  partnerAvatarSrc: AvatarImageSource | null;
+  quotedAuthor: string;
+  quotedBody: string | null;
+  liveImgUri?: string;
+  voiceUrl?: string;
+  playing: boolean;
+  speedLabel: string;
+  resolvedStatusLabel: "Queued" | "Sent" | "Delivered" | "Seen" | null;
+  burstKey: number;
+  myFavoriteColor?: string;
+  dark: boolean;
+  isLive: boolean;
+  onPressBubble: (msg: LiveDisplayMsg, liveImgUri?: string) => void;
+  onLongPressBubble: (msg: LiveDisplayMsg) => void;
+  onQuickHeart: (msg: LiveDisplayMsg) => void;
+  onPlayVoice: (msg: LiveDisplayMsg, voiceUrl?: string) => void;
+  onCycleSpeed: () => void;
+  onOpenCallHistory: () => void;
+};
+
+const ChatMessageBubble = memo(function ChatMessageBubble({
+  msg,
+  mine,
+  partnerName,
+  partnerAvatarSrc,
+  quotedAuthor,
+  quotedBody,
+  liveImgUri,
+  voiceUrl,
+  playing,
+  speedLabel,
+  resolvedStatusLabel,
+  burstKey,
+  myFavoriteColor,
+  dark,
+  isLive,
+  onPressBubble,
+  onLongPressBubble,
+  onQuickHeart,
+  onPlayVoice,
+  onCycleSpeed,
+  onOpenCallHistory,
+}: BubbleProps) {
+  const colors = useThemeColors();
+
+  if (msg.type === "call_event") {
+    return (
+      <Pressable
+        onPress={onOpenCallHistory}
+        className="flex-row items-center gap-2 self-center rounded-full px-4 py-1.5"
+        style={{
+          backgroundColor: dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.84)",
+          borderWidth: 1,
+          borderColor: dark ? "rgba(255,255,255,0.14)" : "#FFFFFF",
+        }}
+      >
+        <SymbolView {...symbolProps("phone.fill")} size={12} tintColor={colors.rose} />
+        <Text className="text-[12px] font-medium text-muted-foreground" style={tabularNums}>
+          {msg.body} · {msg.timeLabel}
+        </Text>
+      </Pressable>
+    );
+  }
+
+  const isPhotoOnly = msg.type === "photo" && !msg.deletedForBoth;
+
+  return (
+    <View className={`max-w-[86%] ${mine ? "self-end" : "self-start"}`}>
+      <View
+        className={`max-w-full flex-row items-end gap-1.5 ${
+          mine ? "flex-row-reverse" : "flex-row"
+        }`}
+      >
+        {!mine ? (
+          <GlassAvatarRing
+            size={22}
+            imageSource={partnerAvatarSrc}
+            fallbackInitial={partnerName.slice(0, 1)}
+            active={false}
+          />
+        ) : null}
+        <Pressable
+          onLongPress={() => onLongPressBubble(msg)}
+          onPress={() => onPressBubble(msg, liveImgUri)}
+          className="shrink overflow-hidden"
+          style={{
+            flexShrink: 1,
+            borderRadius: 22,
+            borderCurve: "continuous",
+            paddingHorizontal: isPhotoOnly ? 0 : 15,
+            paddingVertical: isPhotoOnly ? 0 : 11,
+            backgroundColor: mine
+              ? undefined
+              : dark
+                ? "rgba(44, 19, 56, 0.88)"
+                : "rgba(255, 255, 255, 0.90)",
+            borderWidth: 1,
+            borderColor: mine
+              ? "rgba(255, 255, 255, 0.42)"
+              : dark
+                ? "rgba(255, 255, 255, 0.14)"
+                : "rgba(255, 255, 255, 0.96)",
+            ...(Platform.OS === "web"
+              ? ({
+                  boxShadow: mine
+                    ? "0 6px 18px rgba(232, 106, 146, 0.24)"
+                    : dark
+                      ? "0 4px 14px rgba(8, 2, 14, 0.30)"
+                      : "0 6px 16px rgba(61, 30, 58, 0.06)",
+                } as object)
+              : null),
+          }}
+        >
+          {mine && !isPhotoOnly ? (
+            <LinearGradient
+              colors={[myFavoriteColor || "#E86A92", "#FF9E7A"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
+
+          {quotedBody ? (
+            <View
+              className="mb-2 rounded-control px-3 py-1.5"
+              style={{
+                backgroundColor: mine
+                  ? "rgba(255,255,255,0.22)"
+                  : dark
+                    ? "rgba(255,255,255,0.08)"
+                    : "rgba(255,217,226,0.45)",
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                className={`text-[12px] ${mine ? "text-white" : "text-muted-foreground"}`}
+              >
+                {quotedAuthor ? `${quotedAuthor}: ` : ""}
+                {quotedBody}
+              </Text>
+            </View>
+          ) : null}
+
+          {msg.deletedForBoth ? (
+            <Text className={`text-[14px] italic ${mine ? "text-white/80" : "text-muted-foreground"}`}>
+              Message deleted
+            </Text>
+          ) : (
+            <>
+              {msg.type === "photo" ? (
+                <View
+                  style={{
+                    width: 248,
+                    height: 186,
+                    backgroundColor: dark ? "#281332" : "#F6E5DA",
+                  }}
+                >
+                  {liveImgUri || !isLive ? (
+                    <DuskPhotoFrame
+                      source={liveImgUri ? { uri: liveImgUri } : null}
+                      previewKey={msg.imageKey ?? "memory"}
+                      style={StyleSheet.absoluteFill}
+                    />
+                  ) : null}
+                  <LinearGradient
+                    colors={["transparent", "rgba(22,10,30,0.72)"]}
+                    style={{
+                      position: "absolute",
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: 68,
+                    }}
+                  />
+                  <View className="mt-auto px-3.5 pb-2.5">
+                    {msg.body ? (
+                      <Text className="text-[13.5px] font-medium text-white">{msg.body}</Text>
+                    ) : null}
+                    <Text className="text-[10.5px] font-medium text-white/90" style={tabularNums}>
+                      {msg.timeLabel}
+                      {resolvedStatusLabel
+                        ? ` · ${
+                            resolvedStatusLabel === "Seen"
+                              ? "✓✓ Seen"
+                              : resolvedStatusLabel === "Delivered"
+                                ? "✓ Delivered"
+                                : resolvedStatusLabel === "Sent"
+                                  ? "✓ Sent"
+                                  : resolvedStatusLabel
+                          }`
+                        : ""}
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+
+              {msg.type === "file" ? (
+                <View className="mb-1.5 flex-row items-center gap-2.5 rounded-control bg-black/10 px-3 py-2">
+                  <SymbolView
+                    {...symbolProps("doc.text.fill")}
+                    size={18}
+                    tintColor={mine ? "#FFFFFF" : colors.rose}
+                  />
+                  <View>
+                    <Text className={`text-[14px] font-medium ${mine ? "text-white" : "text-foreground"}`}>
+                      {msg.fileName ?? msg.body ?? "Shared document"}
+                    </Text>
+                    <Text className={`text-[11px] ${mine ? "text-white/80" : "text-muted-foreground"}`}>
+                      {msg.fileSize ?? "Private file"}
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+
+              {msg.type === "voice" ? (
+                <View className="mb-1 flex-row items-center gap-3">
+                  <Pressable
+                    onPress={() => onPlayVoice(msg, voiceUrl)}
+                    className="h-9 w-9 items-center justify-center rounded-full"
+                    style={{
+                      backgroundColor: mine ? "rgba(255,255,255,0.24)" : "rgba(232,106,146,0.16)",
+                    }}
+                  >
+                    <SymbolView
+                      {...symbolProps(playing ? "pause.fill" : "play.fill")}
+                      size={15}
+                      tintColor={mine ? "#FFFFFF" : colors.rose}
+                    />
+                  </Pressable>
+                  <View className="flex-row items-center gap-1">
+                    {[10, 18, 14, 22, 16, 12, 20, 13, 17].map((h, i) => (
+                      <View
+                        key={i}
+                        style={{
+                          width: 3,
+                          height: h,
+                          borderRadius: 2,
+                          backgroundColor: mine ? "#FFFFFF" : colors.rose,
+                          opacity: playing ? 1 : 0.72,
+                        }}
+                      />
+                    ))}
+                  </View>
+                  <Pressable
+                    onPress={onCycleSpeed}
+                    className="rounded-full px-2 py-0.5"
+                    style={{
+                      backgroundColor: mine ? "rgba(255,255,255,0.24)" : "rgba(232,106,146,0.14)",
+                    }}
+                  >
+                    <Text className={`text-[11px] font-semibold ${mine ? "text-white" : "text-foreground"}`}>
+                      {speedLabel}
+                    </Text>
+                  </Pressable>
+                  <Text
+                    className={`text-[12px] ${mine ? "text-white/85" : "text-muted-foreground"}`}
+                    style={tabularNums}
+                  >
+                    0:{String(msg.voiceDurationSec ?? 18).padStart(2, "0")}
+                  </Text>
+                </View>
+              ) : null}
+
+              {msg.richCard ? (
+                <View
+                  className="mb-1.5 rounded-control p-3"
+                  style={{
+                    backgroundColor: mine
+                      ? "rgba(255,255,255,0.20)"
+                      : dark
+                        ? "rgba(255,255,255,0.08)"
+                        : "rgba(255,217,226,0.38)",
+                    borderWidth: 1,
+                    borderColor: "rgba(255,255,255,0.24)",
+                  }}
+                >
+                  <Text
+                    className={`text-[10.5px] font-semibold tracking-[1.2px] ${
+                      mine ? "text-white/90" : "text-rose"
+                    }`}
+                  >
+                    {msg.richCard.kind.toUpperCase()} CARD
+                  </Text>
+                  <Text className={`font-display text-[17px] ${mine ? "text-white" : "text-foreground"}`}>
+                    {msg.richCard.title}
+                  </Text>
+                  <Text className={`text-[12px] ${mine ? "text-white/80" : "text-muted-foreground"}`}>
+                    {msg.richCard.subtitle}
+                  </Text>
+                </View>
+              ) : null}
+
+              {msg.body && msg.type !== "voice" && !isPhotoOnly ? (
+                <Text className={`text-[15.5px] leading-[22px] ${mine ? "text-white" : "text-foreground"}`}>
+                  {msg.body}
+                </Text>
+              ) : null}
+            </>
+          )}
+
+          {!isPhotoOnly ? (
+            <View className="mt-1.5 flex-row items-center justify-end gap-2">
+              {msg.pinned ? (
+                <Text className={`text-[10.5px] ${mine ? "text-white/85" : "text-rose"}`}>Pinned</Text>
+              ) : null}
+              {msg.edited ? (
+                <Text className={`text-[10.5px] ${mine ? "text-white/75" : "text-muted-foreground"}`}>
+                  Edited
+                </Text>
+              ) : null}
+              <Text
+                className={`text-[10.5px] font-medium ${
+                  mine
+                    ? resolvedStatusLabel === "Seen"
+                      ? "text-white"
+                      : "text-white/85"
+                    : "text-muted-foreground"
+                }`}
+                style={tabularNums}
+              >
+                {msg.timeLabel}
+                {resolvedStatusLabel
+                  ? ` · ${
+                      resolvedStatusLabel === "Seen"
+                        ? "✓✓ Seen"
+                        : resolvedStatusLabel === "Delivered"
+                          ? "✓ Delivered"
+                          : resolvedStatusLabel === "Sent"
+                            ? "✓ Sent"
+                            : resolvedStatusLabel
+                    }`
+                  : ""}
+              </Text>
+            </View>
+          ) : null}
+
+          <HeartBurstOverlay triggerKey={burstKey} />
+        </Pressable>
+
+        {!msg.deletedForBoth ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="React with heart"
+            onPress={() => onQuickHeart(msg)}
+            className="mb-1 h-7 w-7 items-center justify-center rounded-full active:scale-90"
+            style={{
+              backgroundColor:
+                msg.reaction === "Warmth"
+                  ? "rgba(232, 106, 146, 0.22)"
+                  : dark
+                    ? "rgba(255,255,255,0.08)"
+                    : "rgba(255,255,255,0.82)",
+              borderWidth: 1,
+              borderColor:
+                msg.reaction === "Warmth"
+                  ? "rgba(232,106,146,0.45)"
+                  : dark
+                    ? "rgba(255,255,255,0.12)"
+                    : "rgba(255,255,255,0.94)",
+            }}
+          >
+            <SymbolView
+              {...symbolProps(msg.reaction === "Warmth" ? "heart.fill" : "heart")}
+              size={12}
+              tintColor={msg.reaction === "Warmth" ? colors.rose : colors.mutedForeground}
+            />
+          </Pressable>
+        ) : null}
+      </View>
+
+      {msg.reaction ? (
+        <View
+          className={`-mt-2 self-${mine ? "end" : "start"} flex-row items-center gap-1 rounded-full px-2.5 py-0.5`}
+          style={{
+            backgroundColor: dark ? "rgba(232, 106, 146, 0.24)" : "rgba(255, 255, 255, 0.94)",
+            borderWidth: 1,
+            borderColor: dark ? "rgba(232,106,146,0.45)" : "#FFFFFF",
+          }}
+        >
+          <SymbolView {...symbolProps("heart.fill")} size={10} tintColor={colors.rose} />
+          <Text className="text-[11px] font-medium text-foreground">
+            {msg.reaction === "Warmth" ? "Loved" : msg.reaction}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+});
+
+type ComposerProps = {
+  partnerName: string;
+  replyTo: LiveDisplayMsg | null;
+  editingMsg: LiveDisplayMsg | null;
+  seedText: { value: string; nonce: number } | null;
+  mediaError: string | null;
+  sendError: string | null;
+  mediaBusy: boolean;
+  copiedToast: boolean;
+  showAttachTray: boolean;
+  voicePreviewSec: number | null;
+  recording: boolean;
+  recordSeconds: number;
+  bottomComposerPad: number;
+  dark: boolean;
+  inputRef: RefObject<ComponentRef<typeof TextInput> | null>;
+  onComposerFocusChange: (focused: boolean) => void;
+  onTypingSignal: (active: boolean) => void;
+  onSubmitText: (trimmedText: string) => void;
+  onClearReply: () => void;
+  onCancelEdit: () => void;
+  onRetryQueue: () => void;
+  onToggleAttachTray: () => void;
+  onPickPhoto: () => void;
+  onShareCard: () => void;
+  onPickFile: () => void;
+  onStartRecording: () => void;
+  onStopRecording: () => void;
+  onDiscardVoice: () => void;
+  onSendVoice: () => void;
+};
+
+const ChatComposer = memo(function ChatComposer({
+  partnerName,
+  replyTo,
+  editingMsg,
+  seedText,
+  mediaError,
+  sendError,
+  mediaBusy,
+  copiedToast,
+  showAttachTray,
+  voicePreviewSec,
+  recording,
+  recordSeconds,
+  bottomComposerPad,
+  dark,
+  inputRef,
+  onComposerFocusChange,
+  onTypingSignal,
+  onSubmitText,
+  onClearReply,
+  onCancelEdit,
+  onRetryQueue,
+  onToggleAttachTray,
+  onPickPhoto,
+  onShareCard,
+  onPickFile,
+  onStartRecording,
+  onStopRecording,
+  onDiscardVoice,
+  onSendVoice,
+}: ComposerProps) {
+  const colors = useThemeColors();
+  const [text, setText] = useState("");
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!seedText) return;
+    setText(seedText.value);
+  }, [seedText]);
+
+  const handleChangeText = (next: string) => {
+    setText(next);
+    onTypingSignal(next.trim().length > 0);
+  };
+
+  const submitNow = () => {
+    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    // Clear input & notify parent in the exact same React batch for 0ms perceived latency.
+    setText("");
+    onTypingSignal(false);
+    onSubmitText(trimmed);
+  };
+
+  return (
+    <View
+      className="px-4 pt-2.5"
+      style={{
+        paddingBottom: bottomComposerPad,
+        backgroundColor: dark ? "rgba(28, 12, 36, 0.96)" : "rgba(255, 250, 245, 0.96)",
+        borderTopWidth: 1,
+        borderTopColor: dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.98)",
+        ...(Platform.OS === "web"
+          ? ({
+              backdropFilter: "blur(20px) saturate(160%)",
+              WebkitBackdropFilter: "blur(20px) saturate(160%)",
+            } as object)
+          : null),
+      }}
+    >
+      <View className="mx-auto w-full max-w-[560px] gap-2">
+        {replyTo ? (
+          <GlassSheet
+            variant="subtle"
+            className="flex-row items-center justify-between px-3 py-2"
+            style={{ borderRadius: 14 }}
+          >
+            <Text numberOfLines={1} className="flex-1 text-[13px] text-foreground">
+              Replying to {replyTo.author}: {replyTo.body}
+            </Text>
+            <Pressable onPress={onClearReply}>
+              <SymbolView {...symbolProps("xmark")} size={16} tintColor={colors.mutedForeground} />
+            </Pressable>
+          </GlassSheet>
+        ) : null}
+
+        {editingMsg ? (
+          <GlassSheet
+            variant="accent"
+            className="flex-row items-center justify-between px-3 py-2"
+            style={{ borderRadius: 14 }}
+          >
+            <Text className="text-[13px] font-medium text-foreground">Editing message</Text>
+            <Pressable
+              onPress={() => {
+                setText("");
+                onCancelEdit();
+              }}
+            >
+              <SymbolView {...symbolProps("xmark")} size={16} tintColor={colors.foreground} />
+            </Pressable>
+          </GlassSheet>
+        ) : null}
+
+        {mediaError ? <Text className="text-[12px] text-destructive">{mediaError}</Text> : null}
+        {sendError ? (
+          <Pressable
+            onPress={onRetryQueue}
+            className="flex-row items-center justify-between rounded-full bg-destructive/10 px-3.5 py-1.5"
+          >
+            <Text className="flex-1 text-[12px] font-medium text-destructive">{sendError}</Text>
+            <Text className="ml-2 text-[12px] font-semibold text-rose">Retry</Text>
+          </Pressable>
+        ) : null}
+        {mediaBusy ? (
+          <Text className="text-[12px] text-muted-foreground">
+            Compressing and uploading privately to R2...
+          </Text>
+        ) : null}
+
+        {copiedToast ? (
+          <View className="self-center rounded-full bg-rose px-3.5 py-1">
+            <Text className="text-[12px] font-semibold text-white">Message copied ✓</Text>
+          </View>
+        ) : null}
+
+        {showAttachTray ? (
+          <View className="flex-row flex-wrap gap-2 pb-1">
+            {[
+              { label: "Photo", onPress: onPickPhoto },
+              { label: "Share link card", onPress: onShareCard },
+              { label: "File / PDF", onPress: onPickFile },
+            ].map((item) => (
+              <GlassPill key={item.label} onPress={item.onPress} className="min-h-[36px] px-3.5 py-1.5">
+                <Text className="text-[13px] font-medium text-foreground">{item.label}</Text>
+              </GlassPill>
+            ))}
+          </View>
+        ) : null}
+
+        {voicePreviewSec !== null ? (
+          <GlassSheet
+            variant="accent"
+            className="flex-row items-center justify-between px-4 py-2.5"
+            style={{ borderRadius: 22 }}
+          >
+            <Text className="text-[14px] font-medium text-foreground" style={tabularNums}>
+              Voice note ready · 0:{String(voicePreviewSec).padStart(2, "0")}
+            </Text>
+            <View className="flex-row items-center gap-3">
+              <QuietAction label="Discard" onPress={onDiscardVoice} />
+              <GlassPill accent onPress={onSendVoice}>
+                <Text className="text-[13px] font-semibold text-foreground">
+                  {mediaBusy ? "Sending..." : "Send"}
+                </Text>
+              </GlassPill>
+            </View>
+          </GlassSheet>
+        ) : recording ? (
+          <GlassSheet
+            variant="accent"
+            className="flex-row items-center justify-between px-4 py-2.5"
+            style={{ borderRadius: 22 }}
+          >
+            <Text className="text-[14px] font-medium text-foreground" style={tabularNums}>
+              Recording mono voice note · 0:{String(recordSeconds).padStart(2, "0")}
+            </Text>
+            <GlassPill accent onPress={onStopRecording}>
+              <Text className="text-[13px] font-semibold text-foreground">Preview</Text>
+            </GlassPill>
+          </GlassSheet>
+        ) : (
+          <View className="flex-row items-center gap-2">
+            <GlassIconButton
+              icon="plus"
+              size={44}
+              keepInputFocus
+              accessibilityLabel="Attach media or card"
+              onPress={() => {
+                if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                onToggleAttachTray();
+              }}
+            />
+
+            <SoftInput
+              ref={inputRef}
+              value={text}
+              onChangeText={handleChangeText}
+              onFocus={() => {
+                if (blurTimerRef.current) {
+                  clearTimeout(blurTimerRef.current);
+                  blurTimerRef.current = null;
+                }
+                onComposerFocusChange(true);
+              }}
+              onBlur={() => {
+                if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                blurTimerRef.current = setTimeout(() => {
+                  onComposerFocusChange(false);
+                }, 220);
+              }}
+              placeholder={`Message ${partnerName}...`}
+              className="flex-1 rounded-full"
+              style={{ minHeight: 44 }}
+              onSubmitEditing={submitNow}
+            />
+
+            {text.trim() ? (
+              <GlassIconButton
+                icon="paperplane.fill"
+                size={44}
+                prominent
+                keepInputFocus
+                accessibilityLabel="Send message"
+                onPress={submitNow}
+              />
+            ) : (
+              <GlassIconButton
+                icon="mic.fill"
+                size={44}
+                prominent
+                keepInputFocus
+                accessibilityLabel="Record voice note"
+                onPress={() => {
+                  if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                  onStartRecording();
+                }}
+              />
+            )}
+          </View>
+        )}
+      </View>
+    </View>
+  );
+});
 
 function TypingDotsBubble({ partnerName }: { partnerName: string }) {
   const colors = useThemeColors();
@@ -232,12 +909,13 @@ export function ChatScreen() {
     live.spaceId ? { spaceId: live.spaceId } : "skip",
   );
 
-  const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<LiveDisplayMsg | null>(null);
   const [editingMsg, setEditingMsg] = useState<LiveDisplayMsg | null>(null);
+  const [composerSeed, setComposerSeed] = useState<{ value: string; nonce: number } | null>(null);
   const [actionMsg, setActionMsg] = useState<LiveDisplayMsg | null>(null);
   const [confirmDeleteBoth, setConfirmDeleteBoth] = useState(false);
   const [offlineQueue, setOfflineQueue] = useState<QueuedChatItem[]>([]);
+  const [optimisticQueue, setOptimisticQueue] = useState<QueuedChatItem[]>([]);
   const [burstMap, setBurstMap] = useState<Record<string, number>>({});
   const [optimisticReactions, setOptimisticReactions] = useState<Record<string, WarmReaction>>({});
   const [optimisticEdits, setOptimisticEdits] = useState<Record<string, string>>({});
@@ -256,14 +934,17 @@ export function ChatScreen() {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const seenSentRef = useRef<Set<string>>(new Set());
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTypingSentAtRef = useRef<number>(0);
+  const lastTypingSentValRef = useRef<boolean>(false);
   const recorderRef = useRef<ActiveVoiceRecorder | null>(null);
   const playerRef = useRef<AudioPlayer | null>(null);
   const lastTapMap = useRef<Record<string, number>>({});
+  const initialScrollDoneRef = useRef(false);
+  const prevTailKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
-      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
       playerRef.current?.remove();
     };
   }, []);
@@ -472,30 +1153,42 @@ export function ChatScreen() {
       });
 
       const serverClientIds = new Set(serverMsgs.map((m) => m.clientId));
-      const queuedDisplay: LiveDisplayMsg[] = offlineQueue
-        .filter((q) => !serverClientIds.has(q.clientId))
-        .map((q) => ({
-          id: q.clientId,
-          clientId: q.clientId,
-          author: selfName,
-          type: q.type,
-          body: q.body,
-          dateGroup: "Today",
-          timeLabel: sendingClientIds.has(q.clientId) ? "Just now" : "Queued",
-          deliveryState: sendingClientIds.has(q.clientId) ? "sent" : "queued",
-          voiceDurationSec: q.durationSec,
-          r2Key: q.r2Key,
-          thumbR2Key: q.thumbR2Key,
-          replyPreviewText: q.replyPreviewText,
-          richCard: q.cardRef
-            ? {
-                kind: q.cardRef.kind as "memory" | "clip" | "plan" | "letter" | "song",
-                title: q.cardRef.title,
-                subtitle: q.cardRef.subtitle,
-                route: q.cardRef.route,
-              }
-            : undefined,
-        }));
+      const pendingByClient = new Map<string, QueuedChatItem>();
+      for (const q of offlineQueue) {
+        if (!serverClientIds.has(q.clientId)) pendingByClient.set(q.clientId, q);
+      }
+      for (const q of optimisticQueue) {
+        if (!serverClientIds.has(q.clientId)) pendingByClient.set(q.clientId, q);
+      }
+      const queuedDisplay: LiveDisplayMsg[] = Array.from(pendingByClient.values()).map((q) => ({
+        id: q.clientId,
+        clientId: q.clientId,
+        author: selfName,
+        type: q.type,
+        body: q.body,
+        dateGroup: new Date(q.createdAt).toLocaleDateString([], {
+          month: "short",
+          day: "numeric",
+        }),
+        timeLabel: new Date(q.createdAt).toLocaleTimeString([], {
+          hour: "numeric",
+          minute: "2-digit",
+        }),
+        deliveryState: sendingClientIds.has(q.clientId) ? "sent" : "queued",
+        voiceDurationSec: q.durationSec,
+        r2Key: q.r2Key,
+        thumbR2Key: q.thumbR2Key,
+        replyToId: q.replyToId,
+        replyPreviewText: q.replyPreviewText,
+        richCard: q.cardRef
+          ? {
+              kind: q.cardRef.kind as "memory" | "clip" | "plan" | "letter" | "song",
+              title: q.cardRef.title,
+              subtitle: q.cardRef.subtitle,
+              route: q.cardRef.route,
+            }
+          : undefined,
+      }));
 
       return [...serverMsgs, ...queuedDisplay];
     }
@@ -506,12 +1199,38 @@ export function ChatScreen() {
     live.userId,
     offlineQueue,
     optimisticEdits,
+    optimisticQueue,
     optimisticReactions,
     partnerName,
     selfName,
     sendingClientIds,
     state.messages,
   ]);
+
+  const msgByIdMap = useMemo(() => {
+    const map = new Map<string, LiveDisplayMsg>();
+    for (const m of visibleMessages) map.set(m.id, m);
+    return map;
+  }, [visibleMessages]);
+
+  const latestTailKey =
+    visibleMessages.length > 0
+      ? `${visibleMessages.length}:${visibleMessages[visibleMessages.length - 1].clientId}`
+      : null;
+
+  useEffect(() => {
+    if (!latestTailKey) return;
+    if (!initialScrollDoneRef.current) {
+      initialScrollDoneRef.current = true;
+      prevTailKeyRef.current = latestTailKey;
+      requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: false }));
+      return;
+    }
+    if (prevTailKeyRef.current !== latestTailKey) {
+      prevTailKeyRef.current = latestTailKey;
+      requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+    }
+  }, [latestTailKey]);
 
   const pinnedCount = useMemo(() => {
     if (isLive) return pinnedListLive?.length ?? 0;
@@ -531,114 +1250,162 @@ export function ChatScreen() {
     return sections;
   }, [visibleMessages]);
 
-  const notifyTyping = (nextText: string) => {
-    setText(nextText);
-    if (!isLive || !live.spaceId || !live.actions.setTyping) return;
-    if (live.spaceData?.preferences && !live.spaceData.preferences.typingIndicatorEnabled) return;
-    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
-    const activeTyping = nextText.trim().length > 0;
-    void live.actions.setTyping({ spaceId: live.spaceId, typing: activeTyping }).catch(() => {});
-    if (activeTyping) {
+  // Throttle typing updates cleanly (at most once every 3s) so keystrokes never flood Convex or delay Send.
+  const handleTypingSignal = useCallback(
+    (activeTyping: boolean) => {
+      if (!isLive || !live.spaceId || !live.actions.setTyping) return;
+      if (live.spaceData?.preferences && !live.spaceData.preferences.typingIndicatorEnabled) return;
+      const spaceId = live.spaceId;
+      const setTypingAction = live.actions.setTyping;
+
+      if (!activeTyping) {
+        if (typingTimerRef.current) {
+          clearTimeout(typingTimerRef.current);
+          typingTimerRef.current = null;
+        }
+        if (lastTypingSentValRef.current) {
+          lastTypingSentValRef.current = false;
+          lastTypingSentAtRef.current = 0;
+          void setTypingAction({ spaceId, typing: false }).catch(() => {});
+        }
+        return;
+      }
+
+      const now = Date.now();
+      if (!lastTypingSentValRef.current || now - lastTypingSentAtRef.current >= 3000) {
+        lastTypingSentValRef.current = true;
+        lastTypingSentAtRef.current = now;
+        void setTypingAction({ spaceId, typing: true }).catch(() => {});
+      }
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
       typingTimerRef.current = setTimeout(() => {
-        if (live.spaceId && live.actions.setTyping) {
-          void live.actions.setTyping({ spaceId: live.spaceId, typing: false }).catch(() => {});
+        if (lastTypingSentValRef.current) {
+          lastTypingSentValRef.current = false;
+          void setTypingAction({ spaceId, typing: false }).catch(() => {});
         }
       }, 4500);
-    }
-  };
+    },
+    [isLive, live.actions, live.spaceData?.preferences, live.spaceId],
+  );
 
-  const sendLiveOrQueue = async (
-    payload: Omit<QueuedChatItem, "clientId" | "spaceId" | "createdAt">,
-  ) => {
-    if (!isLive || !live.spaceId || !live.actions.sendMessage) return;
-    const clientId = `client-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const item: QueuedChatItem = {
-      ...payload,
-      clientId,
-      spaceId: live.spaceId,
-      createdAt: Date.now(),
-    };
-    const updated = await enqueueOfflineChatMessage(item);
-    setOfflineQueue(updated);
-    sendingClientIdsRef.current.add(clientId);
-    setSendingClientIds((prev) => new Set(prev).add(clientId));
-    try {
-      await live.actions.sendMessage({
-        spaceId: live.spaceId,
+  // Instant 0ms optimistic send: renders synchronously and sends immediately over WebSocket with zero AsyncStorage blocking.
+  const sendLiveOrQueue = useCallback(
+    async (payload: Omit<QueuedChatItem, "clientId" | "spaceId" | "createdAt">) => {
+      if (!isLive || !live.spaceId || !live.actions.sendMessage) return;
+      const spaceId = live.spaceId;
+      const clientId = `client-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const item: QueuedChatItem = {
+        ...payload,
         clientId,
-        type: payload.type,
-        body: payload.body,
-        r2Key: payload.r2Key,
-        thumbR2Key: payload.thumbR2Key,
-        mimeType: payload.mimeType,
-        bytes: payload.bytes,
-        durationSec: payload.durationSec,
-        waveform: payload.waveform,
-        cardRef: payload.cardRef,
-        replyToId: payload.replyToId ? (payload.replyToId as Id<"messages">) : undefined,
-      });
-      const remaining = await removeOfflineChatMessage(live.spaceId, clientId);
-      setOfflineQueue(remaining);
-      setSendError(null);
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : "Saved to offline queue — tap Retry to resend.");
-    } finally {
-      sendingClientIdsRef.current.delete(clientId);
+        spaceId,
+        createdAt: Date.now(),
+      };
+
+      sendingClientIdsRef.current.add(clientId);
+      setOptimisticQueue((prev) => [...prev, item]);
       setSendingClientIds((prev) => {
         const next = new Set(prev);
-        next.delete(clientId);
+        next.add(clientId);
         return next;
       });
-    }
-  };
 
-  const handleSend = () => {
-    if (editingMsg) {
-      if (isLive && live.spaceId && live.actions.editMessage) {
-        const targetId = editingMsg.id;
-        const editedBody = text.trim();
-        setOptimisticEdits((prev) => ({ ...prev, [targetId]: editedBody }));
-        void live.actions
-          .editMessage({
-            spaceId: live.spaceId,
-            messageId: targetId as Id<"messages">,
-            body: editedBody,
-          })
-          .finally(() => {
-            setOptimisticEdits((prev) => {
-              const next = { ...prev };
-              delete next[targetId];
-              return next;
-            });
-          })
-          .catch(() => {});
+      let settled = false;
+      let persistedToDisk = false;
+      const persistTimeout = setTimeout(() => {
+        if (!settled && !persistedToDisk) {
+          persistedToDisk = true;
+          enqueueOfflineChatMessage(item).then(setOfflineQueue).catch(() => {});
+        }
+      }, 800);
+
+      try {
+        await live.actions.sendMessage({
+          spaceId,
+          clientId,
+          type: payload.type,
+          body: payload.body,
+          r2Key: payload.r2Key,
+          thumbR2Key: payload.thumbR2Key,
+          mimeType: payload.mimeType,
+          bytes: payload.bytes,
+          durationSec: payload.durationSec,
+          waveform: payload.waveform,
+          cardRef: payload.cardRef,
+          replyToId: payload.replyToId ? (payload.replyToId as Id<"messages">) : undefined,
+        });
+        settled = true;
+        clearTimeout(persistTimeout);
+        setSendError(null);
+        setOptimisticQueue((prev) => prev.filter((q) => q.clientId !== clientId));
+        if (persistedToDisk) {
+          removeOfflineChatMessage(spaceId, clientId).then(setOfflineQueue).catch(() => {});
+        }
+      } catch (err) {
+        settled = true;
+        clearTimeout(persistTimeout);
+        persistedToDisk = true;
+        enqueueOfflineChatMessage(item).then(setOfflineQueue).catch(() => {});
+        setSendError(
+          err instanceof Error ? err.message : "Saved to offline queue — tap Retry to resend.",
+        );
+      } finally {
+        sendingClientIdsRef.current.delete(clientId);
+        setSendingClientIds((prev) => {
+          const next = new Set(prev);
+          next.delete(clientId);
+          return next;
+        });
+      }
+    },
+    [isLive, live.actions, live.spaceId],
+  );
+
+  const handleSubmitText = useCallback(
+    (trimmed: string) => {
+      if (editingMsg) {
+        if (isLive && live.spaceId && live.actions.editMessage) {
+          const targetId = editingMsg.id;
+          setOptimisticEdits((prev) => ({ ...prev, [targetId]: trimmed }));
+          void live.actions
+            .editMessage({
+              spaceId: live.spaceId,
+              messageId: targetId as Id<"messages">,
+              body: trimmed,
+            })
+            .finally(() => {
+              setOptimisticEdits((prev) => {
+                const next = { ...prev };
+                delete next[targetId];
+                return next;
+              });
+            })
+            .catch(() => {});
+        } else {
+          editChatMessage(editingMsg.id, trimmed);
+        }
+        setEditingMsg(null);
+        success();
+        return;
+      }
+
+      if (!trimmed) return;
+      impact();
+      const activeReply = replyTo;
+      setReplyTo(null);
+      if (isLive) {
+        void sendLiveOrQueue({
+          type: "text",
+          body: trimmed,
+          replyToId: activeReply?.id,
+          replyPreviewText: activeReply?.body,
+        });
       } else {
-        editChatMessage(editingMsg.id, text);
+        sendChatMessage({ body: trimmed, replyToId: activeReply?.id });
       }
-      setEditingMsg(null);
-      setText("");
-      success();
-      return;
-    }
-    if (!text.trim()) return;
-    impact();
-    if (isLive) {
-      void sendLiveOrQueue({
-        type: "text",
-        body: text.trim(),
-        replyToId: replyTo?.id,
-        replyPreviewText: replyTo?.body,
-      });
-      if (live.spaceId && live.actions.setTyping) {
-        void live.actions.setTyping({ spaceId: live.spaceId, typing: false }).catch(() => {});
-      }
-    } else {
-      sendChatMessage({ body: text, replyToId: replyTo?.id });
-    }
-    setText("");
-    setReplyTo(null);
-    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
-  };
+      requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+    },
+    [editChatMessage, editingMsg, isLive, live.actions, live.spaceId, replyTo, sendChatMessage, sendLiveOrQueue],
+  );
 
   const startRecordingFlow = async () => {
     setMediaError(null);
@@ -717,23 +1484,46 @@ export function ChatScreen() {
     setVoicePreviewSec(null);
   };
 
-  const togglePlayVoice = (msg: LiveDisplayMsg, audioUrl?: string) => {
+  const togglePlayVoice = useCallback(
+    (msg: LiveDisplayMsg, audioUrl?: string) => {
+      tick();
+      if (playingMsgId === msg.id) {
+        playerRef.current?.pause();
+        setPlayingMsgId(null);
+        return;
+      }
+      if (audioUrl) {
+        playerRef.current?.remove();
+        const player = createAudioPlayer(audioUrl);
+        const rate = Number(SPEEDS[speedIdx].replace("x", "")) || 1;
+        player.setPlaybackRate(rate);
+        player.play();
+        playerRef.current = player;
+      }
+      setPlayingMsgId(msg.id);
+    },
+    [playingMsgId, speedIdx],
+  );
+
+  const cycleSpeed = useCallback(() => {
     tick();
-    if (playingMsgId === msg.id) {
-      playerRef.current?.pause();
-      setPlayingMsgId(null);
-      return;
-    }
-    if (audioUrl) {
-      playerRef.current?.remove();
-      const player = createAudioPlayer(audioUrl);
-      const rate = Number(SPEEDS[speedIdx].replace("x", "")) || 1;
-      player.setPlaybackRate(rate);
-      player.play();
-      playerRef.current = player;
-    }
-    setPlayingMsgId(msg.id);
-  };
+    setSpeedIdx((prev) => {
+      const nextIdx = (prev + 1) % SPEEDS.length;
+      const rate = Number(SPEEDS[nextIdx].replace("x", "")) || 1;
+      playerRef.current?.setPlaybackRate(rate);
+      return nextIdx;
+    });
+  }, []);
+
+  const openCallHistory = useCallback(() => {
+    router.push("/calls/history");
+  }, [router]);
+
+  const handleLongPressBubble = useCallback((msg: LiveDisplayMsg) => {
+    tick();
+    setConfirmDeleteBoth(false);
+    setActionMsg(msg);
+  }, []);
 
   const handlePickPhotoInChat = async () => {
     setShowAttachTray(false);
@@ -798,28 +1588,106 @@ export function ChatScreen() {
     }
   };
 
-  const triggerMessageReact = (msg: LiveDisplayMsg, reaction: WarmReaction) => {
-    setBurstMap((prev) => ({ ...prev, [msg.id]: (prev[msg.id] ?? 0) + 1 }));
-    if (isLive && live.spaceId && live.actions.toggleReaction) {
-      setOptimisticReactions((prev) => ({ ...prev, [msg.id]: reaction }));
-      void live.actions
-        .toggleReaction({
-          spaceId: live.spaceId,
-          messageId: msg.id as Id<"messages">,
-          reaction,
-        })
-        .finally(() => {
-          setOptimisticReactions((prev) => {
-            const next = { ...prev };
-            delete next[msg.id];
-            return next;
-          });
-        })
-        .catch(() => {});
-    } else {
-      reactToMessage(msg.id, reaction);
+  const triggerMessageReact = useCallback(
+    (msg: LiveDisplayMsg, reaction: WarmReaction) => {
+      setBurstMap((prev) => ({ ...prev, [msg.id]: (prev[msg.id] ?? 0) + 1 }));
+      if (isLive && live.spaceId && live.actions.toggleReaction) {
+        setOptimisticReactions((prev) => ({ ...prev, [msg.id]: reaction }));
+        void live.actions
+          .toggleReaction({
+            spaceId: live.spaceId,
+            messageId: msg.id as Id<"messages">,
+            reaction,
+          })
+          .finally(() => {
+            setOptimisticReactions((prev) => {
+              const next = { ...prev };
+              delete next[msg.id];
+              return next;
+            });
+          })
+          .catch(() => {});
+      } else {
+        reactToMessage(msg.id, reaction);
+      }
+    },
+    [isLive, live.actions, live.spaceId, reactToMessage],
+  );
+
+  const handlePressBubble = useCallback(
+    (msg: LiveDisplayMsg, liveImgUri?: string) => {
+      const now = Date.now();
+      const last = lastTapMap.current[msg.id] ?? 0;
+      if (now - last < 280) {
+        impact();
+        triggerMessageReact(msg, "Warmth");
+        lastTapMap.current[msg.id] = 0;
+        return;
+      }
+      lastTapMap.current[msg.id] = now;
+
+      if (msg.type === "photo" && (liveImgUri || msg.imageKey)) {
+        const query = liveImgUri
+          ? `url=${encodeURIComponent(liveImgUri)}&caption=${encodeURIComponent(msg.body)}`
+          : `image=${msg.imageKey}&caption=${encodeURIComponent(msg.body)}`;
+        router.push(`/chat/media?${query}` as never);
+      } else if (msg.richCard) {
+        router.push(msg.richCard.route as never);
+      } else {
+        tick();
+        setConfirmDeleteBoth(false);
+        setActionMsg(msg);
+      }
+    },
+    [router, triggerMessageReact],
+  );
+
+  const handleQuickHeart = useCallback(
+    (msg: LiveDisplayMsg) => {
+      impact();
+      triggerMessageReact(msg, "Warmth");
+    },
+    [triggerMessageReact],
+  );
+
+  const handleComposerFocusChange = useCallback((focused: boolean) => {
+    setComposerFocused(focused);
+    if (focused) {
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
     }
-  };
+  }, []);
+
+  const handleClearReply = useCallback(() => setReplyTo(null), []);
+  const handleCancelEdit = useCallback(() => setEditingMsg(null), []);
+  const handleRetryQueue = useCallback(() => void flushLiveQueue(), [flushLiveQueue]);
+  const handleToggleAttachTray = useCallback(() => setShowAttachTray((v) => !v), []);
+  const handlePickPhotoCb = useCallback(() => void handlePickPhotoInChat(), [handlePickPhotoInChat]);
+  const handlePickFileCb = useCallback(() => void handlePickFileInChat(), [handlePickFileInChat]);
+  const handleShareCardCb = useCallback(() => {
+    setShowAttachTray(false);
+    if (isLive) {
+      router.push("/import");
+    } else {
+      sendChatMessage({
+        type: "rich_card",
+        body: "Thought of us hearing this.",
+        richCard: {
+          kind: "song",
+          title: "Kun Faya Kun",
+          subtitle: "A. R. Rahman · Late evening drives",
+          route: "/us/music",
+        },
+      });
+      success();
+    }
+  }, [isLive, router, sendChatMessage]);
+  const handleStartRecCb = useCallback(() => void startRecordingFlow(), [startRecordingFlow]);
+  const handleStopRecCb = useCallback(() => void stopRecording(), [stopRecording]);
+  const handleDiscardVoiceCb = useCallback(() => {
+    setVoicePreviewSec(null);
+    setRecordedVoice(null);
+  }, []);
+  const handleSendVoiceCb = useCallback(() => void sendVoicePreview(), [sendVoicePreview]);
 
   const myFavoriteColor = isLive
     ? live.spaceData?.profile?.favoriteColor
@@ -841,7 +1709,7 @@ export function ChatScreen() {
       className="flex-1 overflow-hidden bg-background"
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <DuskBackdrop tone="rose" />
+      <DuskBackdrop tone="rose" animated={false} />
 
       {/* White Frosted Liquid Glass Header (Blush Ivory Board 02) */}
       <View
@@ -974,7 +1842,6 @@ export function ChatScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={32}
-        onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
         onScroll={(e) => reportTabScroll(e.nativeEvent.contentOffset.y)}
       >
         <View className="mx-auto w-full max-w-[560px]">
@@ -999,7 +1866,7 @@ export function ChatScreen() {
               title={`A quiet thread for ${selfName} & ${partnerName}`}
               message="Send a thought, a voice note, a photo, or drop a memory card right here."
               actionLabel="Say hello"
-              onAction={() => setText("Thinking of you.")}
+              onAction={() => setComposerSeed({ value: "Thinking of you.", nonce: Date.now() })}
             />
           ) : (
             grouped.map((section) => (
@@ -1007,7 +1874,7 @@ export function ChatScreen() {
                 <View
                   className="my-3 self-center rounded-full px-3.5 py-1"
                   style={{
-                    backgroundColor: dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.72)",
+                    backgroundColor: dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.78)",
                     borderWidth: 1,
                     borderColor: dark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.94)",
                   }}
@@ -1019,457 +1886,52 @@ export function ChatScreen() {
 
                 <View className="gap-3">
                   {section.items.map((msg) => {
-                    if (msg.type === "call_event") {
-                      return (
-                        <Pressable
-                          key={msg.id}
-                          onPress={() => router.push("/calls/history")}
-                          className="flex-row items-center gap-2 self-center rounded-full px-4 py-1.5"
-                          style={{
-                            backgroundColor: dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.78)",
-                            borderWidth: 1,
-                            borderColor: dark ? "rgba(255,255,255,0.14)" : "#FFFFFF",
-                          }}
-                        >
-                          <SymbolView {...symbolProps("phone.fill")} size={12} tintColor={colors.rose} />
-                          <Text className="text-[12px] font-medium text-muted-foreground" style={tabularNums}>
-                            {msg.body} · {msg.timeLabel}
-                          </Text>
-                        </Pressable>
-                      );
-                    }
-
                     const mine = msg.author === selfName;
                     const quoted = msg.replyPreviewText
                       ? { author: "", body: msg.replyPreviewText }
                       : msg.replyToId
-                        ? visibleMessages.find((m) => m.id === msg.replyToId)
+                        ? msgByIdMap.get(msg.replyToId)
                         : null;
-                    const playing = playingMsgId === msg.id;
                     const liveImgUri =
                       (msg.thumbR2Key && r2Urls[msg.thumbR2Key]) ||
                       (msg.r2Key && r2Urls[msg.r2Key]);
-                    const isPhotoOnly = msg.type === "photo" && !msg.deletedForBoth;
-                    const resolvedStatusLabel = !mine
-                      ? null
-                      : msg.deliveryState === "queued"
-                        ? "Queued"
-                        : msg.deliveryState === "sent"
-                          ? "Sent"
-                          : msg.deliveryState === "seen" && readReceiptsOn
-                            ? "Seen"
-                            : "Delivered";
+                    const voiceUrl = msg.r2Key ? r2Urls[msg.r2Key] : undefined;
+                    const resolvedStatusLabel: "Queued" | "Sent" | "Delivered" | "Seen" | null =
+                      !mine
+                        ? null
+                        : msg.deliveryState === "queued"
+                          ? "Queued"
+                          : msg.deliveryState === "sent"
+                            ? "Sent"
+                            : msg.deliveryState === "seen" && readReceiptsOn
+                              ? "Seen"
+                              : "Delivered";
 
                     return (
-                      <View
+                      <ChatMessageBubble
                         key={msg.id}
-                        className={`max-w-[86%] ${mine ? "self-end" : "self-start"}`}
-                      >
-                        <View className={`max-w-full flex-row items-end gap-1.5 ${mine ? "flex-row-reverse" : "flex-row"}`}>
-                        {!mine ? (
-                          <GlassAvatarRing
-                            size={22}
-                            imageSource={partnerAvatarSrc}
-                            fallbackInitial={partnerName.slice(0, 1)}
-                            active={false}
-                          />
-                        ) : null}
-                        <Pressable
-                          onLongPress={() => {
-                            tick();
-                            setConfirmDeleteBoth(false);
-                            setActionMsg(msg);
-                          }}
-                          onPress={() => {
-                            const now = Date.now();
-                            const last = lastTapMap.current[msg.id] ?? 0;
-                            if (now - last < 280) {
-                              impact();
-                              triggerMessageReact(msg, "Warmth");
-                              lastTapMap.current[msg.id] = 0;
-                              return;
-                            }
-                            lastTapMap.current[msg.id] = now;
-
-                            if (msg.type === "photo" && (liveImgUri || msg.imageKey)) {
-                              const query = liveImgUri
-                                ? `url=${encodeURIComponent(liveImgUri)}&caption=${encodeURIComponent(msg.body)}`
-                                : `image=${msg.imageKey}&caption=${encodeURIComponent(msg.body)}`;
-                              router.push(`/chat/media?${query}` as never);
-                            } else if (msg.richCard) {
-                              router.push(msg.richCard.route as never);
-                            } else {
-                              tick();
-                              setConfirmDeleteBoth(false);
-                              setActionMsg(msg);
-                            }
-                          }}
-                          className="shrink overflow-hidden"
-                          style={{
-                            flexShrink: 1,
-                            borderRadius: 22,
-                            borderCurve: "continuous",
-                            paddingHorizontal: isPhotoOnly ? 0 : 15,
-                            paddingVertical: isPhotoOnly ? 0 : 11,
-                            backgroundColor: mine
-                              ? undefined
-                              : dark
-                                ? "rgba(44, 19, 56, 0.72)"
-                                : "rgba(255, 255, 255, 0.78)",
-                            borderWidth: 1,
-                            borderColor: mine
-                              ? "rgba(255, 255, 255, 0.42)"
-                              : dark
-                                ? "rgba(255, 255, 255, 0.14)"
-                                : "rgba(255, 255, 255, 0.96)",
-                            ...(Platform.OS === "web"
-                              ? ({
-                                  backdropFilter: mine ? undefined : "blur(20px) saturate(160%)",
-                                  WebkitBackdropFilter: mine ? undefined : "blur(20px) saturate(160%)",
-                                  boxShadow: mine
-                                    ? "0 8px 22px rgba(232, 106, 146, 0.28)"
-                                    : dark
-                                      ? "0 6px 18px rgba(8, 2, 14, 0.36)"
-                                      : "0 8px 20px rgba(61, 30, 58, 0.07)",
-                                } as object)
-                              : null),
-                          }}
-                        >
-                          {mine && !isPhotoOnly ? (
-                            <LinearGradient
-                              colors={[myFavoriteColor || "#E86A92", "#FF9E7A"]}
-                              start={{ x: 0, y: 0 }}
-                              end={{ x: 1, y: 1 }}
-                              style={StyleSheet.absoluteFill}
-                            />
-                          ) : null}
-
-                          {quoted ? (
-                            <View
-                              className="mb-2 rounded-control px-3 py-1.5"
-                              style={{
-                                backgroundColor: mine
-                                  ? "rgba(255,255,255,0.22)"
-                                  : dark
-                                    ? "rgba(255,255,255,0.08)"
-                                    : "rgba(255,217,226,0.45)",
-                              }}
-                            >
-                              <Text
-                                numberOfLines={1}
-                                className={`text-[12px] ${
-                                  mine ? "text-white" : "text-muted-foreground"
-                                }`}
-                              >
-                                {quoted.author ? `${quoted.author}: ` : ""}
-                                {quoted.body}
-                              </Text>
-                            </View>
-                          ) : null}
-
-                          {msg.deletedForBoth ? (
-                            <Text
-                              className={`text-[14px] italic ${
-                                mine ? "text-white/80" : "text-muted-foreground"
-                              }`}
-                            >
-                              Message deleted
-                            </Text>
-                          ) : (
-                            <>
-                              {msg.type === "photo" ? (
-                                <View
-                                  style={{
-                                    width: 248,
-                                    height: 186,
-                                    backgroundColor: dark ? "#281332" : "#F6E5DA",
-                                  }}
-                                >
-                                  {liveImgUri || !isLive ? (
-                                    <DuskPhotoFrame
-                                      source={liveImgUri ? { uri: liveImgUri } : null}
-                                      previewKey={msg.imageKey ?? "memory"}
-                                      style={StyleSheet.absoluteFill}
-                                    />
-                                  ) : null}
-                                  <LinearGradient
-                                    colors={["transparent", "rgba(22,10,30,0.72)"]}
-                                    style={{
-                                      position: "absolute",
-                                      left: 0,
-                                      right: 0,
-                                      bottom: 0,
-                                      height: 68,
-                                    }}
-                                  />
-                                  <View className="mt-auto px-3.5 pb-2.5">
-                                    {msg.body ? (
-                                      <Text className="text-[13.5px] font-medium text-white">
-                                        {msg.body}
-                                      </Text>
-                                    ) : null}
-                                    <Text className="text-[10.5px] font-medium text-white/90" style={tabularNums}>
-                                      {msg.timeLabel}
-                                      {resolvedStatusLabel
-                                        ? ` · ${
-                                            resolvedStatusLabel === "Seen"
-                                              ? "✓✓ Seen"
-                                              : resolvedStatusLabel === "Delivered"
-                                                ? "✓ Delivered"
-                                                : resolvedStatusLabel === "Sent"
-                                                  ? "✓ Sent"
-                                                  : resolvedStatusLabel
-                                          }`
-                                        : ""}
-                                    </Text>
-                                  </View>
-                                </View>
-                              ) : null}
-
-                              {msg.type === "file" ? (
-                                <View className="mb-1.5 flex-row items-center gap-2.5 rounded-control bg-black/10 px-3 py-2">
-                                  <SymbolView
-                                    {...symbolProps("doc.text.fill")}
-                                    size={18}
-                                    tintColor={mine ? "#FFFFFF" : colors.rose}
-                                  />
-                                  <View>
-                                    <Text
-                                      className={`text-[14px] font-medium ${
-                                        mine ? "text-white" : "text-foreground"
-                                      }`}
-                                    >
-                                      {msg.fileName ?? msg.body ?? "Shared document"}
-                                    </Text>
-                                    <Text
-                                      className={`text-[11px] ${
-                                        mine ? "text-white/80" : "text-muted-foreground"
-                                      }`}
-                                    >
-                                      {msg.fileSize ?? "Private file"}
-                                    </Text>
-                                  </View>
-                                </View>
-                              ) : null}
-
-                              {msg.type === "voice" ? (
-                                <View className="mb-1 flex-row items-center gap-3">
-                                  <Pressable
-                                    onPress={() =>
-                                      togglePlayVoice(msg, msg.r2Key ? r2Urls[msg.r2Key] : undefined)
-                                    }
-                                    className="h-9 w-9 items-center justify-center rounded-full"
-                                    style={{
-                                      backgroundColor: mine
-                                        ? "rgba(255,255,255,0.24)"
-                                        : "rgba(232,106,146,0.16)",
-                                    }}
-                                  >
-                                    <SymbolView
-                                      {...symbolProps(playing ? "pause.fill" : "play.fill")}
-                                      size={15}
-                                      tintColor={mine ? "#FFFFFF" : colors.rose}
-                                    />
-                                  </Pressable>
-                                  <View className="flex-row items-center gap-1">
-                                    {[10, 18, 14, 22, 16, 12, 20, 13, 17].map((h, i) => (
-                                      <View
-                                        key={i}
-                                        style={{
-                                          width: 3,
-                                          height: h,
-                                          borderRadius: 2,
-                                          backgroundColor: mine ? "#FFFFFF" : colors.rose,
-                                          opacity: playing ? 1 : 0.72,
-                                        }}
-                                      />
-                                    ))}
-                                  </View>
-                                  <Pressable
-                                    onPress={() => {
-                                      tick();
-                                      const nextIdx = (speedIdx + 1) % SPEEDS.length;
-                                      setSpeedIdx(nextIdx);
-                                      const rate = Number(SPEEDS[nextIdx].replace("x", "")) || 1;
-                                      playerRef.current?.setPlaybackRate(rate);
-                                    }}
-                                    className="rounded-full px-2 py-0.5"
-                                    style={{
-                                      backgroundColor: mine
-                                        ? "rgba(255,255,255,0.24)"
-                                        : "rgba(232,106,146,0.14)",
-                                    }}
-                                  >
-                                    <Text
-                                      className={`text-[11px] font-semibold ${
-                                        mine ? "text-white" : "text-foreground"
-                                      }`}
-                                    >
-                                      {SPEEDS[speedIdx]}
-                                    </Text>
-                                  </Pressable>
-                                  <Text
-                                    className={`text-[12px] ${
-                                      mine ? "text-white/85" : "text-muted-foreground"
-                                    }`}
-                                    style={tabularNums}
-                                  >
-                                    0:{String(msg.voiceDurationSec ?? 18).padStart(2, "0")}
-                                  </Text>
-                                </View>
-                              ) : null}
-
-                              {msg.richCard ? (
-                                <View
-                                  className="mb-1.5 rounded-control p-3"
-                                  style={{
-                                    backgroundColor: mine
-                                      ? "rgba(255,255,255,0.20)"
-                                      : dark
-                                        ? "rgba(255,255,255,0.08)"
-                                        : "rgba(255,217,226,0.38)",
-                                    borderWidth: 1,
-                                    borderColor: "rgba(255,255,255,0.24)",
-                                  }}
-                                >
-                                  <Text
-                                    className={`text-[10.5px] font-semibold tracking-[1.2px] ${
-                                      mine ? "text-white/90" : "text-rose"
-                                    }`}
-                                  >
-                                    {msg.richCard.kind.toUpperCase()} CARD
-                                  </Text>
-                                  <Text
-                                    className={`font-display text-[17px] ${
-                                      mine ? "text-white" : "text-foreground"
-                                    }`}
-                                  >
-                                    {msg.richCard.title}
-                                  </Text>
-                                  <Text
-                                    className={`text-[12px] ${
-                                      mine ? "text-white/80" : "text-muted-foreground"
-                                    }`}
-                                  >
-                                    {msg.richCard.subtitle}
-                                  </Text>
-                                </View>
-                              ) : null}
-
-                              {msg.body && msg.type !== "voice" && !isPhotoOnly ? (
-                                <Text
-                                  className={`text-[15.5px] leading-[22px] ${
-                                    mine ? "text-white" : "text-foreground"
-                                  }`}
-                                >
-                                  {msg.body}
-                                </Text>
-                              ) : null}
-                            </>
-                          )}
-
-                          {!isPhotoOnly ? (
-                            <View className="mt-1.5 flex-row items-center justify-end gap-2">
-                              {msg.pinned ? (
-                                <Text
-                                  className={`text-[10.5px] ${
-                                    mine ? "text-white/85" : "text-rose"
-                                  }`}
-                                >
-                                  Pinned
-                                </Text>
-                              ) : null}
-                              {msg.edited ? (
-                                <Text
-                                  className={`text-[10.5px] ${
-                                    mine ? "text-white/75" : "text-muted-foreground"
-                                  }`}
-                                >
-                                  Edited
-                                </Text>
-                              ) : null}
-                              <Text
-                                className={`text-[10.5px] font-medium ${
-                                  mine
-                                    ? resolvedStatusLabel === "Seen"
-                                      ? "text-white"
-                                      : "text-white/85"
-                                    : "text-muted-foreground"
-                                }`}
-                                style={tabularNums}
-                              >
-                                {msg.timeLabel}
-                                {resolvedStatusLabel
-                                  ? ` · ${
-                                      resolvedStatusLabel === "Seen"
-                                        ? "✓✓ Seen"
-                                        : resolvedStatusLabel === "Delivered"
-                                          ? "✓ Delivered"
-                                          : resolvedStatusLabel === "Sent"
-                                            ? "✓ Sent"
-                                            : resolvedStatusLabel
-                                    }`
-                                  : ""}
-                              </Text>
-                            </View>
-                          ) : null}
-
-                          <HeartBurstOverlay triggerKey={burstMap[msg.id] ?? 0} />
-                        </Pressable>
-
-                        {/* Quick Heart Reaction Button */}
-                        {!msg.deletedForBoth ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="React with heart"
-                            onPress={() => {
-                              impact();
-                              triggerMessageReact(msg, "Warmth");
-                            }}
-                            className="mb-1 h-7 w-7 items-center justify-center rounded-full active:scale-90"
-                            style={{
-                              backgroundColor:
-                                msg.reaction === "Warmth"
-                                  ? "rgba(232, 106, 146, 0.22)"
-                                  : dark
-                                    ? "rgba(255,255,255,0.06)"
-                                    : "rgba(255,255,255,0.72)",
-                              borderWidth: 1,
-                              borderColor:
-                                msg.reaction === "Warmth"
-                                  ? "rgba(232,106,146,0.45)"
-                                  : dark
-                                    ? "rgba(255,255,255,0.12)"
-                                    : "rgba(255,255,255,0.94)",
-                            }}
-                          >
-                            <SymbolView
-                              {...symbolProps(msg.reaction === "Warmth" ? "heart.fill" : "heart")}
-                              size={12}
-                              tintColor={msg.reaction === "Warmth" ? colors.rose : colors.mutedForeground}
-                            />
-                          </Pressable>
-                        ) : null}
-                        </View>
-
-                        {msg.reaction ? (
-                          <View
-                            className={`-mt-2 self-${mine ? "end" : "start"} flex-row items-center gap-1 rounded-full px-2.5 py-0.5`}
-                            style={{
-                              backgroundColor: dark
-                                ? "rgba(232, 106, 146, 0.24)"
-                                : "rgba(255, 255, 255, 0.94)",
-                              borderWidth: 1,
-                              borderColor: dark ? "rgba(232,106,146,0.45)" : "#FFFFFF",
-                            }}
-                          >
-                            <SymbolView {...symbolProps("heart.fill")} size={10} tintColor={colors.rose} />
-                            <Text className="text-[11px] font-medium text-foreground">
-                              {msg.reaction === "Warmth" ? "Loved" : msg.reaction}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
+                        msg={msg}
+                        mine={mine}
+                        partnerName={partnerName}
+                        partnerAvatarSrc={partnerAvatarSrc}
+                        quotedAuthor={quoted?.author ?? ""}
+                        quotedBody={quoted?.body ?? null}
+                        liveImgUri={liveImgUri}
+                        voiceUrl={voiceUrl}
+                        playing={playingMsgId === msg.id}
+                        speedLabel={SPEEDS[speedIdx]}
+                        resolvedStatusLabel={resolvedStatusLabel}
+                        burstKey={burstMap[msg.id] ?? 0}
+                        myFavoriteColor={myFavoriteColor}
+                        dark={dark}
+                        isLive={isLive}
+                        onPressBubble={handlePressBubble}
+                        onLongPressBubble={handleLongPressBubble}
+                        onQuickHeart={handleQuickHeart}
+                        onPlayVoice={togglePlayVoice}
+                        onCycleSpeed={cycleSpeed}
+                        onOpenCallHistory={openCallHistory}
+                      />
                     );
                   })}
                 </View>
@@ -1483,201 +1945,37 @@ export function ChatScreen() {
         </View>
       </ScrollView>
 
-      {/* Crisp Solid Composer Bar (never washed out when floating tabs hide) */}
-      <View
-        className="px-4 pt-2.5"
-        style={{
-          paddingBottom: bottomComposerPad,
-          backgroundColor: dark ? "rgba(28, 12, 36, 0.96)" : "rgba(255, 250, 245, 0.96)",
-          borderTopWidth: 1,
-          borderTopColor: dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.98)",
-          ...(Platform.OS === "web"
-            ? ({
-                backdropFilter: "blur(24px) saturate(165%)",
-                WebkitBackdropFilter: "blur(24px) saturate(165%)",
-              } as object)
-            : null),
-        }}
-      >
-        <View className="mx-auto w-full max-w-[560px] gap-2">
-          {replyTo ? (
-            <GlassSheet variant="subtle" className="flex-row items-center justify-between px-3 py-2" style={{ borderRadius: 14 }}>
-              <Text numberOfLines={1} className="flex-1 text-[13px] text-foreground">
-                Replying to {replyTo.author}: {replyTo.body}
-              </Text>
-              <Pressable onPress={() => setReplyTo(null)}>
-                <SymbolView {...symbolProps("xmark")} size={16} tintColor={colors.mutedForeground} />
-              </Pressable>
-            </GlassSheet>
-          ) : null}
-
-          {editingMsg ? (
-            <GlassSheet variant="accent" className="flex-row items-center justify-between px-3 py-2" style={{ borderRadius: 14 }}>
-              <Text className="text-[13px] font-medium text-foreground">Editing message</Text>
-              <Pressable
-                onPress={() => {
-                  setEditingMsg(null);
-                  setText("");
-                }}
-              >
-                <SymbolView {...symbolProps("xmark")} size={16} tintColor={colors.foreground} />
-              </Pressable>
-            </GlassSheet>
-          ) : null}
-
-          {mediaError ? <Text className="text-[12px] text-destructive">{mediaError}</Text> : null}
-          {sendError ? (
-            <Pressable
-              onPress={() => void flushLiveQueue()}
-              className="flex-row items-center justify-between rounded-full bg-destructive/10 px-3.5 py-1.5"
-            >
-              <Text className="flex-1 text-[12px] font-medium text-destructive">{sendError}</Text>
-              <Text className="ml-2 text-[12px] font-semibold text-rose">Retry</Text>
-            </Pressable>
-          ) : null}
-          {mediaBusy ? (
-            <Text className="text-[12px] text-muted-foreground">
-              Compressing and uploading privately to R2...
-            </Text>
-          ) : null}
-
-          {copiedToast ? (
-            <View className="self-center rounded-full bg-rose px-3.5 py-1">
-              <Text className="text-[12px] font-semibold text-white">Message copied ✓</Text>
-            </View>
-          ) : null}
-
-          {showAttachTray ? (
-            <View className="flex-row flex-wrap gap-2 pb-1">
-              {[
-                { label: "Photo", onPress: () => void handlePickPhotoInChat() },
-                {
-                  label: "Share link card",
-                  onPress: () => {
-                    setShowAttachTray(false);
-                    if (isLive) {
-                      router.push("/import");
-                    } else {
-                      sendChatMessage({
-                        type: "rich_card",
-                        body: "Thought of us hearing this.",
-                        richCard: {
-                          kind: "song",
-                          title: "Kun Faya Kun",
-                          subtitle: "A. R. Rahman · Late evening drives",
-                          route: "/us/music",
-                        },
-                      });
-                      success();
-                    }
-                  },
-                },
-                { label: "File / PDF", onPress: () => void handlePickFileInChat() },
-              ].map((item) => (
-                <GlassPill key={item.label} onPress={item.onPress} className="min-h-[36px] px-3.5 py-1.5">
-                  <Text className="text-[13px] font-medium text-foreground">{item.label}</Text>
-                </GlassPill>
-              ))}
-            </View>
-          ) : null}
-
-          {voicePreviewSec !== null ? (
-            <GlassSheet variant="accent" className="flex-row items-center justify-between px-4 py-2.5" style={{ borderRadius: 22 }}>
-              <Text className="text-[14px] font-medium text-foreground" style={tabularNums}>
-                Voice note ready · 0:{String(voicePreviewSec).padStart(2, "0")}
-              </Text>
-              <View className="flex-row items-center gap-3">
-                <QuietAction
-                  label="Discard"
-                  onPress={() => {
-                    setVoicePreviewSec(null);
-                    setRecordedVoice(null);
-                  }}
-                />
-                <GlassPill accent onPress={() => void sendVoicePreview()}>
-                  <Text className="text-[13px] font-semibold text-foreground">
-                    {mediaBusy ? "Sending..." : "Send"}
-                  </Text>
-                </GlassPill>
-              </View>
-            </GlassSheet>
-          ) : recording ? (
-            <GlassSheet variant="accent" className="flex-row items-center justify-between px-4 py-2.5" style={{ borderRadius: 22 }}>
-              <Text className="text-[14px] font-medium text-foreground" style={tabularNums}>
-                Recording mono voice note · 0:{String(recordSeconds).padStart(2, "0")}
-              </Text>
-              <GlassPill accent onPress={() => void stopRecording()}>
-                <Text className="text-[13px] font-semibold text-foreground">Preview</Text>
-              </GlassPill>
-            </GlassSheet>
-          ) : (
-            <View className="flex-row items-center gap-2">
-              <GlassIconButton
-                icon="plus"
-                size={44}
-                keepInputFocus
-                accessibilityLabel="Attach media or card"
-                onPress={() => {
-                  if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
-                  setShowAttachTray((v) => !v);
-                }}
-              />
-
-              <SoftInput
-                ref={inputRef}
-                value={text}
-                onChangeText={notifyTyping}
-                onFocus={() => {
-                  if (blurTimerRef.current) {
-                    clearTimeout(blurTimerRef.current);
-                    blurTimerRef.current = null;
-                  }
-                  setComposerFocused(true);
-                  setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
-                }}
-                onBlur={() => {
-                  if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
-                  // Grace delay ensures tapping Send/Attach/Mic never shifts the composer upward
-                  // before onPress completes on mobile touch or desktop clicks.
-                  blurTimerRef.current = setTimeout(() => {
-                    setComposerFocused(false);
-                  }, 220);
-                }}
-                placeholder={`Message ${partnerName}...`}
-                className="flex-1 rounded-full"
-                style={{ minHeight: 44 }}
-                onSubmitEditing={handleSend}
-              />
-
-              {text.trim() ? (
-                <GlassIconButton
-                  icon="paperplane.fill"
-                  size={44}
-                  prominent
-                  keepInputFocus
-                  accessibilityLabel="Send message"
-                  onPress={() => {
-                    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
-                    handleSend();
-                  }}
-                />
-              ) : (
-                <GlassIconButton
-                  icon="mic.fill"
-                  size={44}
-                  prominent
-                  keepInputFocus
-                  accessibilityLabel="Record voice note"
-                  onPress={() => {
-                    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
-                    void startRecordingFlow();
-                  }}
-                />
-              )}
-            </View>
-          )}
-        </View>
-      </View>
+      <ChatComposer
+        partnerName={partnerName}
+        replyTo={replyTo}
+        editingMsg={editingMsg}
+        seedText={composerSeed}
+        mediaError={mediaError}
+        sendError={sendError}
+        mediaBusy={mediaBusy}
+        copiedToast={copiedToast}
+        showAttachTray={showAttachTray}
+        voicePreviewSec={voicePreviewSec}
+        recording={recording}
+        recordSeconds={recordSeconds}
+        bottomComposerPad={bottomComposerPad}
+        dark={dark}
+        inputRef={inputRef}
+        onComposerFocusChange={handleComposerFocusChange}
+        onTypingSignal={handleTypingSignal}
+        onSubmitText={handleSubmitText}
+        onClearReply={handleClearReply}
+        onCancelEdit={handleCancelEdit}
+        onRetryQueue={handleRetryQueue}
+        onToggleAttachTray={handleToggleAttachTray}
+        onPickPhoto={handlePickPhotoCb}
+        onShareCard={handleShareCardCb}
+        onPickFile={handlePickFileCb}
+        onStartRecording={handleStartRecCb}
+        onStopRecording={handleStopRecCb}
+        onDiscardVoice={handleDiscardVoiceCb}
+        onSendVoice={handleSendVoiceCb}
+      />
 
       {/* 32px Frosted Bottom iOS Peek & 56px Actions Sheet */}
       <Modal
@@ -1795,8 +2093,9 @@ export function ChatScreen() {
                               icon: "pencil" as const,
                               onPress: () => {
                                 setEditingMsg(actionMsg);
-                                setText(actionMsg.body);
+                                setComposerSeed({ value: actionMsg.body, nonce: Date.now() });
                                 setActionMsg(null);
+                                setTimeout(() => inputRef.current?.focus(), 140);
                               },
                             },
                           ]

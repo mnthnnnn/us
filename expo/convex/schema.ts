@@ -225,6 +225,16 @@ export default defineSchema({
       }),
     ),
     replyToId: v.optional(v.id("messages")),
+    replyPreviewBody: v.optional(v.string()),
+    replyPreviewAuthorId: v.optional(v.id("users")),
+    reactionsSummary: v.optional(
+      v.array(
+        v.object({
+          userId: v.id("users"),
+          reaction: v.string(),
+        }),
+      ),
+    ),
     pinned: v.boolean(),
     editedAt: v.optional(v.number()),
     deletedForUserIds: v.optional(v.array(v.id("users"))),
@@ -236,6 +246,7 @@ export default defineSchema({
     .index("by_space_created", ["spaceId", "createdAt"])
     .index("by_space_client_id", ["spaceId", "clientId"])
     .index("by_space_pinned", ["spaceId", "pinned"])
+    .index("by_reply", ["replyToId"])
     .searchIndex("search_body", {
       searchField: "body",
       filterFields: ["spaceId"],

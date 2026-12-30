@@ -21,18 +21,37 @@ export const listMessages = query({
     const filtered = page.page.filter((m) => !(m.deletedForUserIds ?? []).includes(userId));
     const enriched = await Promise.all(
       filtered.map(async (m) => {
-        const reactions = await ctx.db
-          .query("messageReactions")
-          .withIndex("by_message", (q) => q.eq("messageId", m._id))
-          .take(4);
-        const replyDoc = m.replyToId ? await ctx.db.get(m.replyToId) : null;
-        const replySafe =
-          replyDoc &&
-          replyDoc.spaceId === args.spaceId &&
-          !replyDoc.deletedForBoth &&
-          !(replyDoc.deletedForUserIds ?? []).includes(userId)
-            ? { _id: replyDoc._id, authorId: replyDoc.authorId, body: replyDoc.body }
-            : null;
+        const reactions =
+          m.reactionsSummary !== undefined
+            ? m.reactionsSummary
+            : await ctx.db
+                .query("messageReactions")
+                .withIndex("by_message", (q) => q.eq("messageId", m._id))
+                .take(4);
+
+        let replySafe: { _id: typeof m._id; authorId: typeof m.authorId; body: string } | null =
+          null;
+        if (m.replyToId) {
+          if (m.replyPreviewBody !== undefined && m.replyPreviewAuthorId !== undefined) {
+            replySafe = m.replyPreviewBody
+              ? { _id: m.replyToId, authorId: m.replyPreviewAuthorId, body: m.replyPreviewBody }
+              : null;
+          } else {
+            const replyDoc = await ctx.db.get(m.replyToId);
+            if (
+              replyDoc &&
+              replyDoc.spaceId === args.spaceId &&
+              !replyDoc.deletedForBoth &&
+              !(replyDoc.deletedForUserIds ?? []).includes(userId)
+            ) {
+              replySafe = {
+                _id: replyDoc._id,
+                authorId: replyDoc.authorId,
+                body: replyDoc.body,
+              };
+            }
+          }
+        }
         return { ...m, reactions, replyPreview: replySafe };
       }),
     );
@@ -184,16 +203,23 @@ export const sendMessage = mutation({
     if (args.thumbR2Key) assertSpaceObjectKey(args.spaceId, args.thumbR2Key);
     const now = Date.now();
 
-    // Idempotent offline-queue de-duplication via clientId.
-    const existing = await ctx.db
-      .query("messages")
-      .withIndex("by_space_client_id", (q) =>
-        q.eq("spaceId", args.spaceId).eq("clientId", args.clientId),
-      )
-      .unique();
+    // Run duplicate check, partner lookup, and optional reply target fetch in parallel.
+    const [existing, partnerId, replyDoc] = await Promise.all([
+      ctx.db
+        .query("messages")
+        .withIndex("by_space_client_id", (q) =>
+          q.eq("spaceId", args.spaceId).eq("clientId", args.clientId),
+        )
+        .unique(),
+      getPartnerUserId(ctx, args.spaceId, userId),
+      args.replyToId ? ctx.db.get(args.replyToId) : Promise.resolve(null),
+    ]);
     if (existing) {
       return { id: existing._id, deduplicated: true };
     }
+
+    const validReply =
+      replyDoc && replyDoc.spaceId === args.spaceId && !replyDoc.deletedForBoth ? replyDoc : null;
 
     const id = await ctx.db.insert("messages", {
       spaceId: args.spaceId,
@@ -208,13 +234,15 @@ export const sendMessage = mutation({
       durationSec: args.durationSec,
       waveform: args.waveform,
       cardRef: args.cardRef,
-      replyToId: args.replyToId,
+      replyToId: validReply ? validReply._id : undefined,
+      replyPreviewBody: validReply ? validReply.body.slice(0, 280) : undefined,
+      replyPreviewAuthorId: validReply ? validReply.authorId : undefined,
+      reactionsSummary: [],
       pinned: false,
       deliveredAt: now,
       createdAt: now,
     });
 
-    const partnerId = await getPartnerUserId(ctx, args.spaceId, userId);
     if (partnerId) {
       await ctx.scheduler.runAfter(0, internal.notifications.dispatchMemberNotification, {
         spaceId: args.spaceId,
@@ -247,22 +275,30 @@ export const toggleReaction = mutation({
       )
       .unique();
 
+    let resultReaction: string | null = args.reaction;
     if (existing && existing.reaction === args.reaction) {
       await ctx.db.delete(existing._id);
-      return { reaction: null };
-    }
-    if (existing) {
+      resultReaction = null;
+    } else if (existing) {
       await ctx.db.patch(existing._id, { reaction: args.reaction });
-      return { reaction: args.reaction };
+    } else {
+      await ctx.db.insert("messageReactions", {
+        spaceId: args.spaceId,
+        messageId: args.messageId,
+        userId,
+        reaction: args.reaction,
+        createdAt: Date.now(),
+      });
     }
-    await ctx.db.insert("messageReactions", {
-      spaceId: args.spaceId,
-      messageId: args.messageId,
-      userId,
-      reaction: args.reaction,
-      createdAt: Date.now(),
+
+    const allReactions = await ctx.db
+      .query("messageReactions")
+      .withIndex("by_message", (q) => q.eq("messageId", args.messageId))
+      .take(4);
+    await ctx.db.patch(args.messageId, {
+      reactionsSummary: allReactions.map((r) => ({ userId: r.userId, reaction: r.reaction })),
     });
-    return { reaction: args.reaction };
+    return { reaction: resultReaction };
   },
 });
 
@@ -280,6 +316,13 @@ export const editMessage = mutation({
     const clean = args.body.trim().slice(0, 8000);
     if (!clean) throw new Error("Message cannot be empty.");
     await ctx.db.patch(msg._id, { body: clean, editedAt: Date.now() });
+    const replies = await ctx.db
+      .query("messages")
+      .withIndex("by_reply", (q) => q.eq("replyToId", msg._id))
+      .take(25);
+    await Promise.all(
+      replies.map((r) => ctx.db.patch(r._id, { replyPreviewBody: clean.slice(0, 280) })),
+    );
     return { edited: true };
   },
 });
@@ -345,6 +388,11 @@ export const deleteMessage = mutation({
       thumbR2Key: undefined,
       pinned: false,
     });
+    const replies = await ctx.db
+      .query("messages")
+      .withIndex("by_reply", (q) => q.eq("replyToId", msg._id))
+      .take(25);
+    await Promise.all(replies.map((r) => ctx.db.patch(r._id, { replyPreviewBody: "" })));
 
     if (candidateKeys.length > 0) {
       await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
@@ -379,18 +427,78 @@ export const markSeen = mutation({
   },
   handler: async (ctx, args) => {
     const { userId } = await requireMember(ctx, args.spaceId);
-    const prefs = await ctx.db
-      .query("preferences")
-      .withIndex("by_user_space", (q) => q.eq("userId", userId).eq("spaceId", args.spaceId))
-      .unique();
+    const [prefs, recentNotifs] = await Promise.all([
+      ctx.db
+        .query("preferences")
+        .withIndex("by_user_space", (q) => q.eq("userId", userId).eq("spaceId", args.spaceId))
+        .unique(),
+      ctx.db
+        .query("notifications")
+        .withIndex("by_recipient_created", (q) => q.eq("recipientId", userId))
+        .order("desc")
+        .take(40),
+    ]);
     const canSendReceipt = !prefs || prefs.readReceiptsEnabled;
     const now = Date.now();
     let updated = 0;
 
-    // Persist per-user lastSeenChatAt on the server so unread badges stay accurate across restarts & read-receipt preferences.
-    if (prefs) {
-      await ctx.db.patch(prefs._id, { lastSeenChatAt: now, updatedAt: now });
-    } else {
+    if (canSendReceipt) {
+      const targetIds =
+        args.messageIds && args.messageIds.length > 0
+          ? args.messageIds.slice(0, 40)
+          : args.markAllRead
+            ? (
+                await ctx.db
+                  .query("messages")
+                  .withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId))
+                  .order("desc")
+                  .take(40)
+              )
+                .filter((m) => m.authorId !== userId && !m.seenAt)
+                .map((m) => m._id)
+            : [];
+
+      const fetchedTargets = await Promise.all(targetIds.map((id) => ctx.db.get(id)));
+      const toPatch = fetchedTargets.filter(
+        (m): m is NonNullable<typeof m> =>
+          Boolean(m && m.spaceId === args.spaceId && m.authorId !== userId && !m.seenAt),
+      );
+      if (toPatch.length > 0) {
+        await Promise.all(toPatch.map((m) => ctx.db.patch(m._id, { seenAt: now })));
+        updated = toPatch.length;
+      }
+    }
+
+    // Once messages are read in Chat, erase pending unread message notifications for this recipient.
+    const unreadMsgNotifs = recentNotifs.filter(
+      (n) => n.spaceId === args.spaceId && n.category === "message" && !n.readAt,
+    );
+    if (unreadMsgNotifs.length > 0) {
+      await Promise.all(unreadMsgNotifs.map((n) => ctx.db.delete(n._id)));
+    }
+
+    // Only patch preferences.lastSeenChatAt when needed so reading an already-caught-up thread triggers 0 extra writes.
+    let latestPartnerMsgAt = 0;
+    if (args.markAllRead || updated > 0 || !prefs?.lastSeenChatAt) {
+      const latestMsg = await ctx.db
+        .query("messages")
+        .withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId))
+        .order("desc")
+        .first();
+      if (latestMsg && latestMsg.authorId !== userId) {
+        latestPartnerMsgAt = latestMsg.createdAt;
+      }
+    }
+
+    const prevCutoff = prefs?.lastSeenChatAt ?? 0;
+    const shouldAdvanceCutoff =
+      !prefs ||
+      updated > 0 ||
+      unreadMsgNotifs.length > 0 ||
+      latestPartnerMsgAt > prevCutoff ||
+      (prevCutoff === 0 && Boolean(args.markAllRead));
+
+    if (!prefs) {
       await ctx.db.insert("preferences", {
         spaceId: args.spaceId,
         userId,
@@ -412,46 +520,11 @@ export const markSeen = mutation({
         lastSeenChatAt: now,
         updatedAt: now,
       });
+    } else if (shouldAdvanceCutoff) {
+      await ctx.db.patch(prefs._id, { lastSeenChatAt: now, updatedAt: now });
     }
 
-    if (canSendReceipt) {
-      const targetIds =
-        args.messageIds && args.messageIds.length > 0
-          ? args.messageIds.slice(0, 40)
-          : args.markAllRead
-            ? (
-                await ctx.db
-                  .query("messages")
-                  .withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId))
-                  .order("desc")
-                  .take(40)
-              )
-                .filter((m) => m.authorId !== userId && !m.seenAt)
-                .map((m) => m._id)
-            : [];
-
-      for (const id of targetIds) {
-        const msg = await ctx.db.get(id);
-        if (msg && msg.spaceId === args.spaceId && msg.authorId !== userId && !msg.seenAt) {
-          await ctx.db.patch(id, { seenAt: now });
-          updated += 1;
-        }
-      }
-    }
-
-    // Once messages are read in Chat, erase pending unread message notifications for this recipient.
-    const recentNotifs = await ctx.db
-      .query("notifications")
-      .withIndex("by_recipient_created", (q) => q.eq("recipientId", userId))
-      .order("desc")
-      .take(40);
-    for (const notif of recentNotifs) {
-      if (notif.spaceId === args.spaceId && notif.category === "message" && !notif.readAt) {
-        await ctx.db.delete(notif._id);
-      }
-    }
-
-    return { updated, lastSeenChatAt: now };
+    return { updated, lastSeenChatAt: shouldAdvanceCutoff ? now : prevCutoff };
   },
 });
 

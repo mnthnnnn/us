@@ -146,14 +146,16 @@ export function DuskBackdrop({
   scrollY,
   phaseOverride,
   moodOverride,
+  animated = true,
 }: {
   tone?: DuskTone;
   scrollY?: SharedValue<number>;
   phaseOverride?: SkyPhase;
   moodOverride?: MoodWeatherKind | null;
+  animated?: boolean;
 }) {
   const dark = useAppColorScheme() === "dark";
-  const reduce = useReduceMotion();
+  const reduce = useReduceMotion() || !animated;
   const glows = dark ? DARK_GLOWS[tone] : LIGHT_GLOWS[tone];
   const skyPhase = phaseOverride ?? currentSkyPhase();
   const activeMood = moodOverride !== undefined ? moodOverride : syncedMoodWeather;
