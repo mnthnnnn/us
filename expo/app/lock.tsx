@@ -26,7 +26,7 @@ import {
 import { api } from "@/convex/_generated/api";
 import { usePreviewPhotoUri } from "@/features/local-preview-media";
 import { PetalConfetti } from "@/features/motion-primitives";
-import { PairMark } from "@/features/shared";
+import { PairMark, UsBrandLogo } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
 import { markAppLockSessionUnlocked } from "@/lib/appLockSession";
 import { heartbeatHaptic, impact, softErrorHaptic, success, tick } from "@/lib/haptics";
@@ -90,8 +90,9 @@ export default function AppLockScreen() {
   const [showTrouble, setShowTrouble] = useState(false);
   const [showKeypad, setShowKeypad] = useState(false);
 
-  // Merge gesture shared values: 0 = parted (~68px apart each side), 1 = merged overlapping into US mark.
+  // Merge gesture shared values: 0 = parted (~56px apart each side), 1 = merged together & morphed into US.
   const mergeProgress = useSharedValue(0);
+  const usMorph = useSharedValue(0);
   const driftApart = useSharedValue(0);
 
   const completeUnlock = () => {
@@ -101,16 +102,24 @@ export default function AppLockScreen() {
     setSoftMessage(null);
     heartbeatHaptic();
     playSoundCue("petal");
-    setTimeout(() => success(), 140);
+    setTimeout(() => success(), 160);
     if (!reduce) {
-      mergeProgress.value = withSpring(1, { dampingRatio: 0.78, duration: 420 });
+      mergeProgress.value = withSpring(1, { dampingRatio: 0.78, duration: 360 });
+      usMorph.value = withDelay(
+        180,
+        withSequence(
+          withSpring(1.08, { dampingRatio: 0.68, duration: 300 }),
+          withSpring(1, { dampingRatio: 0.85, duration: 220 }),
+        ),
+      );
     } else {
       mergeProgress.value = 1;
+      usMorph.value = 1;
     }
     setTimeout(() => {
       if (router.canGoBack()) router.back();
       else router.replace("/(tabs)");
-    }, 680);
+    }, 960);
   };
 
   const pan = usePanGesture({
@@ -126,7 +135,7 @@ export default function AppLockScreen() {
       "worklet";
       if (mergedSuccess) return;
       if (mergeProgress.value >= 0.72) {
-        mergeProgress.value = withSpring(1, { dampingRatio: 0.8, duration: 360 });
+        mergeProgress.value = withSpring(1, { dampingRatio: 0.8, duration: 340 });
         scheduleOnRN(completeUnlock);
       } else {
         mergeProgress.value = withSpring(0, { dampingRatio: 0.82, duration: 380 });
@@ -136,15 +145,33 @@ export default function AppLockScreen() {
 
   const leftCircleStyle = useAnimatedStyle(() => {
     const spread = 56 * (1 - mergeProgress.value) + driftApart.value;
+    const hideFactor = Math.min(1, usMorph.value);
     return {
-      transform: [{ translateX: -spread }, { scale: 1 + mergeProgress.value * 0.04 }],
+      opacity: Math.max(0, 1 - hideFactor * 1.1),
+      transform: [
+        { translateX: -spread },
+        { scale: (1 + mergeProgress.value * 0.04) * (1 - hideFactor * 0.22) },
+      ],
     };
   });
 
   const rightCircleStyle = useAnimatedStyle(() => {
     const spread = 56 * (1 - mergeProgress.value) + driftApart.value;
+    const hideFactor = Math.min(1, usMorph.value);
     return {
-      transform: [{ translateX: spread }, { scale: 1 + mergeProgress.value * 0.04 }],
+      opacity: Math.max(0, 1 - hideFactor * 1.1),
+      transform: [
+        { translateX: spread },
+        { scale: (1 + mergeProgress.value * 0.04) * (1 - hideFactor * 0.22) },
+      ],
+    };
+  });
+
+  const mergedUsLogoStyle = useAnimatedStyle(() => {
+    const clamped = Math.min(1.15, Math.max(0, usMorph.value));
+    return {
+      opacity: Math.min(1, clamped * 1.25),
+      transform: [{ scale: 0.55 + clamped * 0.45 }],
     };
   });
 
@@ -279,6 +306,36 @@ export default function AppLockScreen() {
                     active
                     pulse={partnerActive}
                   />
+                </Animated.View>
+
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    {
+                      position: "absolute",
+                      paddingHorizontal: 26,
+                      paddingVertical: 18,
+                      borderRadius: 42,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: dark
+                        ? "rgba(44, 19, 56, 0.86)"
+                        : "rgba(255, 255, 255, 0.88)",
+                      borderWidth: 1.5,
+                      borderColor: dark
+                        ? "rgba(232, 106, 146, 0.48)"
+                        : "rgba(255, 255, 255, 0.98)",
+                      ...(Platform.OS === "web"
+                        ? ({
+                            boxShadow:
+                              "0 14px 34px rgba(232, 106, 146, 0.28), 0 0 28px rgba(242, 169, 59, 0.18)",
+                          } as object)
+                        : null),
+                    },
+                    mergedUsLogoStyle,
+                  ]}
+                >
+                  <UsBrandLogo size="lg" light={dark} />
                 </Animated.View>
               </Pressable>
             </GestureDetector>
