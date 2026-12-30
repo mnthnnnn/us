@@ -15,8 +15,11 @@ import {
   SoftInput,
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
-import { success } from "@/lib/haptics";
-import { gradients } from "@/lib/theme";
+import { success, tick } from "@/lib/haptics";
+import { compressPhotoForUpload, type PreparedPhoto } from "@/lib/media/compressPhoto";
+import { pickRawPhotoAsset } from "@/lib/media/pickMedia";
+import { useR2UploadClient } from "@/lib/media/useR2UploadClient";
+import { gradients, tabularNums } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
 import { useR2Urls } from "@/lib/useR2Urls";
 
@@ -30,6 +33,7 @@ export default function DreamBoardScreen() {
     live.spaceId ? { spaceId: live.spaceId } : "skip",
   );
   const addBoardLive = useMutation(api.us.addDreamBoardItem);
+  const uploader = useR2UploadClient(live.spaceId);
 
   const r2Urls = useR2Urls(
     live.spaceId,
@@ -40,6 +44,84 @@ export default function DreamBoardScreen() {
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
+  const [previewUri, setPreviewUri] = useState<string | null>(null);
+  const [preparedPhoto, setPreparedPhoto] = useState<PreparedPhoto | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const handlePickPhoto = async () => {
+    tick();
+    setErrMsg(null);
+    try {
+      const raw = await pickRawPhotoAsset(false);
+      if (!raw) return;
+      setPreviewUri(raw.uri);
+      setPreparing(true);
+      const keepOrig = Boolean(live.spaceData?.preferences?.keepOriginalQuality);
+      const prepared = await compressPhotoForUpload({
+        uri: raw.uri,
+        width: raw.width,
+        height: raw.height,
+        keepOriginalQuality: keepOrig,
+      });
+      setPreparedPhoto(prepared);
+      setPreviewUri(prepared.uri);
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : "Could not prepare photo.");
+    } finally {
+      setPreparing(false);
+    }
+  };
+
+  const handleSaveCard = async () => {
+    if (!title.trim() || saving) return;
+    setSaving(true);
+    setErrMsg(null);
+    try {
+      if (isLive && live.spaceId) {
+        let r2Key: string | undefined;
+        let thumbR2Key: string | undefined;
+        if (preparedPhoto) {
+          setUploadPct(5);
+          const up = await uploader.uploadPhoto(preparedPhoto, title.trim(), (p) =>
+            setUploadPct(Math.max(5, Math.round(p * 100))),
+          );
+          r2Key = up.r2Key;
+          thumbR2Key = up.thumbR2Key;
+          setUploadPct(100);
+        }
+        await addBoardLive({
+          spaceId: live.spaceId,
+          title: title.trim(),
+          note: note.trim(),
+          r2Key,
+          thumbR2Key,
+          linkUrl: linkUrl.trim() || undefined,
+        });
+      } else {
+        addVisionBoardItem({
+          title: title.trim(),
+          note: note.trim(),
+          imageKey: "memory",
+          linkUrl: linkUrl.trim() || undefined,
+        });
+      }
+      setTitle("");
+      setNote("");
+      setLinkUrl("");
+      setPreviewUri(null);
+      setPreparedPhoto(null);
+      setUploadPct(null);
+      setShowAdd(false);
+      success();
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : "Could not save dream card. Tap Add to retry.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const items = isLive
     ? (liveBoard ?? []).map((item, idx) => ({
@@ -78,26 +160,37 @@ export default function DreamBoardScreen() {
           <SoftInput value={title} onChangeText={setTitle} placeholder="Dream card title" />
           <SoftInput value={note} onChangeText={setNote} placeholder="A small note about how it feels..." />
           <SoftInput value={linkUrl} onChangeText={setLinkUrl} placeholder="Optional link" autoCapitalize="none" />
+          <QuietAction
+            label={
+              preparing
+                ? "Compressing selected photo..."
+                : previewUri
+                  ? "Change dream photo"
+                  : "Add dream photo"
+            }
+            icon="photo"
+            onPress={() => void handlePickPhoto()}
+          />
+          {previewUri ? (
+            <View className="gap-1.5">
+              <DuskPhotoFrame source={{ uri: previewUri }} style={{ height: 156, borderRadius: 18 }} />
+              {preparedPhoto ? (
+                <Text className="text-[12px] text-muted-foreground" style={tabularNums}>
+                  Compressed clearly · {Math.round(preparedPhoto.bytes / 1024)} KB
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+          {uploadPct !== null && saving ? (
+            <Text className="text-[12.5px] font-semibold text-rose" style={tabularNums}>
+              Uploading to private R2... {uploadPct}%
+            </Text>
+          ) : null}
+          {errMsg ? <Text className="text-[13px] text-destructive">{errMsg}</Text> : null}
           <PrimaryAction
-            label="Add to board"
-            disabled={!title.trim()}
-            onPress={() => {
-              if (isLive && live.spaceId) {
-                void addBoardLive({
-                  spaceId: live.spaceId,
-                  title: title.trim(),
-                  note: note.trim(),
-                  linkUrl: linkUrl.trim() || undefined,
-                }).catch(() => {});
-              } else {
-                addVisionBoardItem({ title, note, imageKey: "memory", linkUrl: linkUrl.trim() || undefined });
-              }
-              setTitle("");
-              setNote("");
-              setLinkUrl("");
-              setShowAdd(false);
-              success();
-            }}
+            label={saving ? "Saving dream card..." : "Add to board"}
+            disabled={!title.trim() || saving || preparing}
+            onPress={() => void handleSaveCard()}
           />
         </GlassSheet>
       ) : null}

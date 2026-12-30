@@ -10,6 +10,9 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { AppBack, PageTitle, PairMark, PaperPage, PrimaryAction, QuietAction } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
 import { heartBurstHaptic, impact, success, tick } from "@/lib/haptics";
+import { compressPhotoForUpload } from "@/lib/media/compressPhoto";
+import { pickRawPhotoAsset } from "@/lib/media/pickMedia";
+import { useR2UploadClient } from "@/lib/media/useR2UploadClient";
 import { playSoundCue } from "@/lib/sound";
 import { symbolProps } from "@/lib/symbols";
 import { useAppColorScheme, useThemeColors } from "@/lib/theme";
@@ -72,6 +75,7 @@ export default function DoodleTogetherScreen() {
     isLive && live.spaceId ? { spaceId: live.spaceId } : "skip",
   );
   const ensureDoodle = useMutation(api.doodles.ensureActiveDoodle);
+  const uploader = useR2UploadClient(live.spaceId);
   const addStrokeLive = useMutation(api.doodles.addStroke);
   const updateCursorLive = useMutation(api.doodles.updateCursor);
   const undoStrokeLive = useMutation(api.doodles.undoMyLastStroke);
@@ -285,8 +289,39 @@ export default function DoodleTogetherScreen() {
   };
 
   const activeBgR2 = doodleData?.doodle?.backgroundR2Key;
-  const bgUrl = activeBgR2 ? bgUrls[activeBgR2] : localBgKey;
+  const bgUrl = localBgKey || (activeBgR2 ? bgUrls[activeBgR2] : undefined);
   const partnerCursor = isLive ? doodleData?.partnerCursor : null;
+
+  const handlePickDoodleBackground = async () => {
+    tick();
+    try {
+      const raw = await pickRawPhotoAsset(false);
+      if (!raw) return;
+      setLocalBgKey(raw.uri);
+      setStatusNote("Preparing photo backdrop...");
+      const keepOrig = Boolean(live.spaceData?.preferences?.keepOriginalQuality);
+      const prepared = await compressPhotoForUpload({
+        uri: raw.uri,
+        width: raw.width,
+        height: raw.height,
+        keepOriginalQuality: keepOrig,
+      });
+      setLocalBgKey(prepared.uri);
+      if (isLive && live.spaceId) {
+        setStatusNote("Uploading backdrop...");
+        const up = await uploader.uploadPhoto(prepared, "Doodle backdrop", (p) =>
+          setStatusNote(`Uploading backdrop... ${Math.round(p * 100)}%`),
+        );
+        await ensureDoodle({ spaceId: live.spaceId, backgroundR2Key: up.r2Key });
+        setStatusNote("Backdrop updated for both of you ♡");
+      } else {
+        setStatusNote("Photo backdrop ready on canvas ♡");
+      }
+      setTimeout(() => setStatusNote(null), 2200);
+    } catch (e) {
+      setStatusNote(e instanceof Error ? e.message : "Could not upload photo backdrop.");
+    }
+  };
 
   return (
     <PaperPage tone="warm">
@@ -546,48 +581,58 @@ export default function DoodleTogetherScreen() {
         </View>
 
         {/* Optional Photo Backdrop Picker */}
-        {isLive && recentPhotos.results.some((m) => m.r2Key || m.thumbR2Key) ? (
-          <View className="gap-1.5">
-            <Text className="text-[11px] font-semibold tracking-[1px] text-muted-foreground">
-              OPTIONAL PHOTO BACKDROP
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              <GlassPill
-                active={!activeBgR2}
-                onPress={() => {
-                  if (live.spaceId) {
-                    void ensureDoodle({ spaceId: live.spaceId, backgroundR2Key: undefined });
-                  }
-                }}
-                className="h-11 px-3"
-              >
-                <Text className="text-[12px] text-foreground">Cream Paper</Text>
-              </GlassPill>
-              {recentPhotos.results
-                .filter((m) => m.thumbR2Key || m.r2Key)
-                .map((m) => {
-                  const key = m.thumbR2Key ?? m.r2Key;
-                  const uri = key ? bgUrls[key] : undefined;
-                  if (!uri || !key) return null;
-                  return (
-                    <Pressable
-                      key={m._id}
-                      onPress={() => {
-                        tick();
-                        if (live.spaceId) {
-                          void ensureDoodle({ spaceId: live.spaceId, backgroundR2Key: key });
-                        }
-                      }}
-                      className="overflow-hidden rounded-[12px]"
-                      style={{ width: 44, height: 44, borderWidth: 1, borderColor: "#FFFFFF" }}
-                    >
-                      <DuskPhotoFrame source={{ uri }} style={{ width: 44, height: 44 }} />
-                    </Pressable>
-                  );
-                })}
-            </ScrollView>
-          </View>
-        ) : null}
+        <View className="gap-1.5">
+          <Text className="text-[11px] font-semibold tracking-[1px] text-muted-foreground">
+            OPTIONAL PHOTO BACKDROP
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            <GlassPill
+              active={!activeBgR2 && !localBgKey}
+              onPress={() => {
+                setLocalBgKey(null);
+                if (isLive && live.spaceId) {
+                  void ensureDoodle({ spaceId: live.spaceId, backgroundR2Key: undefined });
+                }
+              }}
+              className="h-11 px-3"
+            >
+              <Text className="text-[12px] text-foreground">Cream Paper</Text>
+            </GlassPill>
+            <GlassPill
+              accent
+              onPress={() => void handlePickDoodleBackground()}
+              className="h-11 px-3.5"
+            >
+              <SymbolView {...symbolProps("photo")} size={14} tintColor={colors.rose} />
+              <Text className="text-[12px] font-semibold text-foreground">Choose photo</Text>
+            </GlassPill>
+            {isLive
+              ? recentPhotos.results
+                  .filter((m) => m.thumbR2Key || m.r2Key)
+                  .map((m) => {
+                    const key = m.thumbR2Key ?? m.r2Key;
+                    const uri = key ? bgUrls[key] : undefined;
+                    if (!uri || !key) return null;
+                    return (
+                      <Pressable
+                        key={m._id}
+                        onPress={() => {
+                          tick();
+                          setLocalBgKey(null);
+                          if (live.spaceId) {
+                            void ensureDoodle({ spaceId: live.spaceId, backgroundR2Key: key });
+                          }
+                        }}
+                        className="overflow-hidden rounded-[12px]"
+                        style={{ width: 44, height: 44, borderWidth: 1, borderColor: "#FFFFFF" }}
+                      >
+                        <DuskPhotoFrame source={{ uri }} style={{ width: 44, height: 44 }} />
+                      </Pressable>
+                    );
+                  })
+              : null}
+          </ScrollView>
+        </View>
       </GlassSheet>
 
       <PrimaryAction

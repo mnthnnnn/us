@@ -717,10 +717,15 @@ export function HomePinnedCard({
                   label={photoUriPreview ? "Change photo" : "Add photo"}
                   icon="photo"
                   onPress={async () => {
-                    const picked = await pickAndCompressPhoto();
-                    if (picked) {
-                      setPhotoObj(picked);
-                      setPhotoUriPreview(picked.uri);
+                    setErr(null);
+                    try {
+                      const picked = await pickAndCompressPhoto();
+                      if (picked) {
+                        setPhotoObj(picked);
+                        setPhotoUriPreview(picked.uri);
+                      }
+                    } catch (e) {
+                      setErr(e instanceof Error ? e.message : "Could not choose photo.");
                     }
                   }}
                 />

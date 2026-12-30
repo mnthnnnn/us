@@ -24,6 +24,7 @@ import { symbolProps } from "@/lib/symbols";
 import { gradients, tabularNums, useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
 import { useR2Urls } from "@/lib/useR2Urls";
+import { useSpaceAvatars } from "@/lib/useSpaceAvatars";
 
 type WidgetSize = "2x2" | "4x2" | "4x4";
 type WidgetTheme = "blush" | "midnight";
@@ -34,6 +35,7 @@ export default function WidgetsSettingsScreen() {
   const live = useLiveUs();
   const isLive = live.isLive;
   const { state, sendLocalPing } = useDemo();
+  const { partnerAvatarSrc } = useSpaceAvatars();
 
   const updatePrefs = useMutation(api.spaces.updatePreferences);
   const sendSinglePulseLive = useMutation(api.heartbeats.sendSinglePulse);
@@ -223,7 +225,12 @@ export default function WidgetsSettingsScreen() {
                     className="flex-row items-center gap-1.5 rounded-full px-2.5 py-1"
                     style={{ backgroundColor: "rgba(255,248,240,0.88)" }}
                   >
-                    <GlassAvatarRing size={18} fallbackInitial={partnerName.slice(0, 1)} active />
+                    <GlassAvatarRing
+                      size={18}
+                      imageSource={partnerAvatarSrc}
+                      fallbackInitial={partnerName.slice(0, 1)}
+                      active
+                    />
                     <Text className="text-[11px] font-semibold text-[#3D1E3A]">
                       {partnerName} · {isLive ? "live" : "just now"}
                     </Text>

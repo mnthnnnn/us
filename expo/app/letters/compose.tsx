@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { DateSelectField } from "@/components/ui/DateSelectField";
+import { DuskPhotoFrame } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
 import { type LetterKind } from "@/features/sample-data";
 import {
@@ -17,6 +18,10 @@ import {
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
 import { success, tick } from "@/lib/haptics";
+import { compressPhotoForUpload, type PreparedPhoto } from "@/lib/media/compressPhoto";
+import { pickRawPhotoAsset } from "@/lib/media/pickMedia";
+import { useR2UploadClient } from "@/lib/media/useR2UploadClient";
+import { tabularNums } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
 
 const KINDS: { key: LetterKind; label: string; hint: string }[] = [
@@ -37,14 +42,43 @@ export default function ComposeLetterScreen() {
   const live = useLiveUs();
   const { addLetter } = useDemo();
   const createLetter = useMutation(api.letters.createLetter);
+  const uploader = useR2UploadClient(live.spaceId);
 
   const [kind, setKind] = useState<LetterKind>("time_capsule");
   const [title, setTitle] = useState("");
   const [unlockPresetIdx, setUnlockPresetIdx] = useState(1);
   const [customDateIso, setCustomDateIso] = useState("");
   const [body, setBody] = useState("");
+  const [photoPreviewUri, setPhotoPreviewUri] = useState<string | null>(null);
+  const [preparedPhoto, setPreparedPhoto] = useState<PreparedPhoto | null>(null);
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handlePickPhoto = async () => {
+    tick();
+    setErrorMsg(null);
+    try {
+      const raw = await pickRawPhotoAsset(false);
+      if (!raw) return;
+      setPhotoPreviewUri(raw.uri);
+      setPreparingPhoto(true);
+      const keepOrig = Boolean(live.spaceData?.preferences?.keepOriginalQuality);
+      const prepared = await compressPhotoForUpload({
+        uri: raw.uri,
+        width: raw.width,
+        height: raw.height,
+        keepOriginalQuality: keepOrig,
+      });
+      setPreparedPhoto(prepared);
+      setPhotoPreviewUri(prepared.uri);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Could not prepare photo.");
+    } finally {
+      setPreparingPhoto(false);
+    }
+  };
 
   const tz = live.spaceData?.preferences?.timezone ?? "Asia/Kolkata";
 
@@ -69,6 +103,15 @@ export default function ComposeLetterScreen() {
     if (live.isLive && live.spaceId) {
       setBusy(true);
       try {
+        let mediaR2Keys: string[] | undefined;
+        if (preparedPhoto) {
+          setUploadPct(5);
+          const up = await uploader.uploadPhoto(preparedPhoto, title.trim(), (p) =>
+            setUploadPct(Math.max(5, Math.round(p * 100))),
+          );
+          mediaR2Keys = [up.r2Key];
+          setUploadPct(100);
+        }
         await createLetter({
           spaceId: live.spaceId,
           kind,
@@ -76,12 +119,13 @@ export default function ComposeLetterScreen() {
           body: body.trim(),
           unlockAt: computeUnlockMs(),
           timezone: tz,
+          mediaR2Keys,
           asDraft,
         });
         success();
         router.back();
       } catch (e) {
-        setErrorMsg(e instanceof Error ? e.message : "Could not save letter.");
+        setErrorMsg(e instanceof Error ? e.message : "Could not save letter. Tap to retry.");
       } finally {
         setBusy(false);
       }
@@ -188,6 +232,36 @@ export default function ComposeLetterScreen() {
           style={{ minHeight: 160, textAlignVertical: "top" }}
         />
 
+        <View className="gap-2">
+          <QuietAction
+            label={
+              preparingPhoto
+                ? "Compressing selected photo..."
+                : photoPreviewUri
+                  ? "Change enclosed photo"
+                  : "Enclose a keepsake photo"
+            }
+            icon="photo"
+            onPress={() => void handlePickPhoto()}
+          />
+          {photoPreviewUri ? (
+            <View className="gap-1.5">
+              <DuskPhotoFrame source={{ uri: photoPreviewUri }} style={{ height: 150, borderRadius: 16 }} />
+              {preparedPhoto ? (
+                <Text className="text-[12px] text-muted-foreground" style={tabularNums}>
+                  Sealed inside envelope until unlock · {Math.round(preparedPhoto.bytes / 1024)} KB
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+
+        {uploadPct !== null && busy ? (
+          <Text className="text-[12.5px] font-semibold text-rose" style={tabularNums}>
+            Uploading enclosed photo... {uploadPct}%
+          </Text>
+        ) : null}
+
         {errorMsg ? <Text className="text-[13px] text-destructive">{errorMsg}</Text> : null}
 
         <PrimaryAction
@@ -198,7 +272,7 @@ export default function ComposeLetterScreen() {
                 ? "Send quietly"
                 : "Seal capsule on server"
           }
-          disabled={busy || !title.trim() || !body.trim()}
+          disabled={busy || preparingPhoto || !title.trim() || !body.trim()}
           onPress={() => void submit(false)}
         />
         <View className="items-center">

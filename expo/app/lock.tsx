@@ -290,7 +290,7 @@ export default function AppLockScreen() {
             </Text>
           </View>
 
-          {/* Secret Date Keypad ("29 · 06") + Biometric Heart Path */}
+          {/* Secret Date Keypad ("29 · 06") */}
           <GlassSheet hero variant="elevated" className="items-center gap-3.5 px-5 py-5">
             <View className="w-full flex-row items-center justify-between">
               <Text className="text-[11px] font-semibold tracking-[1.5px] text-rose">
@@ -385,32 +385,34 @@ export default function AppLockScreen() {
                   </View>
                 ))}
               </View>
-            ) : null}
-
-            {/* Biometric Heart Fast-Path */}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Unlock with Biometrics"
-              onPress={completeUnlock}
-              className="mt-1 w-full min-h-[52px] flex-row items-center justify-center gap-2.5 overflow-hidden rounded-full active:scale-[0.97]"
-              style={{
-                shadowColor: "#E86A92",
-                shadowOpacity: 0.28,
-                shadowRadius: 16,
-                shadowOffset: { width: 0, height: 6 },
-              }}
-            >
-              <LinearGradient
-                colors={[...gradients.rosePeach]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={StyleSheet.absoluteFill}
-              />
-              <SymbolView {...symbolProps("faceid")} size={19} tintColor="#FFFFFF" />
-              <Text className="text-[15px] font-semibold text-white">
-                Unlock with Face ID & Heart
-              </Text>
-            </Pressable>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Enter secret date keypad"
+                onPress={() => {
+                  tick();
+                  setShowKeypad(true);
+                }}
+                className="mt-1 w-full min-h-[50px] flex-row items-center justify-center gap-2 overflow-hidden rounded-full active:scale-[0.97]"
+                style={{
+                  shadowColor: "#E86A92",
+                  shadowOpacity: 0.24,
+                  shadowRadius: 14,
+                  shadowOffset: { width: 0, height: 6 },
+                }}
+              >
+                <LinearGradient
+                  colors={[...gradients.rosePeach]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+                <SymbolView {...symbolProps("lock")} size={17} tintColor="#FFFFFF" />
+                <Text className="text-[15px] font-semibold text-white">
+                  Enter our secret date
+                </Text>
+              </Pressable>
+            )}
           </GlassSheet>
 
           {/* Subtle Recovery Drawer ("Having trouble?") */}

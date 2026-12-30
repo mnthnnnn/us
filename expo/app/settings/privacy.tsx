@@ -45,8 +45,8 @@ function LivePrivacyControls({
       <SectionHeading title="On-device app lock" />
       <UsCard className="gap-3">
         <Toggle
-          label="Require Face ID / Biometric or PIN"
-          detail="Locks Us whenever you leave the app"
+          label="Require Secret Date PIN Lock"
+          detail="Drag-to-merge circles or our 4-digit secret date (default 29 · 06)"
           value={initialAppLockEnabled}
           onChange={(v) => {
             tick();
@@ -191,8 +191,8 @@ export default function PrivacySecurityScreen() {
           <SectionHeading title="On-device app lock" />
           <UsCard className="gap-3">
             <Toggle
-              label="Require Face ID / Biometric or Secret Date"
-              detail="Drag-to-merge circles, Face ID, or our secret date (default 29 · 06)"
+              label="Require Secret Date PIN Lock"
+              detail="Drag-to-merge circles or our 4-digit secret date (default 29 · 06)"
               value={state.appLock.enabled}
               onChange={(v) => {
                 tick();
@@ -229,7 +229,7 @@ export default function PrivacySecurityScreen() {
           <UsCard className="gap-2">
             <Toggle
               label="Keep original quality"
-              detail="Off by default: photos compress crisply (~140-240 KB WebP @ <=1920px, zero visible blur) before R2 upload"
+              detail="Off by default: photos compress crisply (~150-400 KB WebP @ <=2048px, zero blur) before R2 upload"
               value={keepOriginalLocal}
               onChange={(v) => {
                 tick();
@@ -288,9 +288,14 @@ export default function PrivacySecurityScreen() {
           onPress={() => router.push("/settings/leave")}
         />
         <QuietAction
-          label="Privacy rules & about US"
+          label="About US (Manthan's note)"
           icon="info.circle"
           onPress={() => router.push("/settings/about")}
+        />
+        <QuietAction
+          label="Terms, house rules & licences"
+          icon="doc.text"
+          onPress={() => router.push("/settings/terms")}
         />
       </UsCard>
 

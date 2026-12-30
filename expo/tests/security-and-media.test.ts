@@ -330,7 +330,7 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     expect(signed.expiresAt).toBe(now.getTime() + 300_000);
   });
 
-  it("6. Compresses a multi-megabyte photo crisply (<= 240 KB @ <= 1920px, Q>=0.72) + <= 38 KB thumbnail with EXIF stripped", async () => {
+  it("6. Compresses a multi-megabyte photo crisply (<= 400 KB @ <= 2048px, Q>=0.62) + <= 50 KB @ <= 400px thumbnail with EXIF stripped", async () => {
     const samplePath = path.resolve(__dirname, "../assets/sample-memory.png");
     const rawBuffer = fs.readFileSync(samplePath);
     const rawMeta = await sharp(rawBuffer).metadata();
@@ -355,8 +355,8 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
 
     const mainMeta = await sharp(compressedMain).metadata();
     const targetThumb = computeResizeDimensions(
-      mainMeta.width ?? 360,
-      mainMeta.height ?? 360,
+      mainMeta.width ?? MEDIA_CAPS.photo.thumbLongEdgePx,
+      mainMeta.height ?? MEDIA_CAPS.photo.thumbLongEdgePx,
       MEDIA_CAPS.photo.thumbLongEdgePx,
     );
 
@@ -368,18 +368,18 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     const thumbMeta = await sharp(compressedThumb).metadata();
 
     expect(rawBuffer.byteLength).toBeGreaterThan(1_000_000);
-    expect(compressedMain.byteLength).toBeLessThan(260_000);
-    expect(Math.max(mainMeta.width ?? 0, mainMeta.height ?? 0)).toBeLessThanOrEqual(1920);
+    expect(compressedMain.byteLength).toBeLessThanOrEqual(400_000);
+    expect(Math.max(mainMeta.width ?? 0, mainMeta.height ?? 0)).toBeLessThanOrEqual(2048);
     expect(mainMeta.exif).toBeUndefined();
-    expect(compressedThumb.byteLength).toBeLessThan(40_000);
-    expect(Math.max(thumbMeta.width ?? 0, thumbMeta.height ?? 0)).toBeLessThanOrEqual(360);
+    expect(compressedThumb.byteLength).toBeLessThanOrEqual(50_000);
+    expect(Math.max(thumbMeta.width ?? 0, thumbMeta.height ?? 0)).toBeLessThanOrEqual(400);
 
-    // Server rejects bloated raw > 2 MB photos & > 12 MB clips before R2 storage is touched
+    // Server rejects bloated raw > 4 MB photos & > 12 MB clips before R2 storage is touched
     expect(() =>
       validateMediaUploadRequest({
         category: "photo",
         mimeType: "image/jpeg",
-        bytes: 3 * 1024 * 1024,
+        bytes: 5 * 1024 * 1024,
         width: 1440,
         height: 1440,
       }),
@@ -1551,5 +1551,72 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
         candidateKeys: [diaryKey],
       }),
     ).toEqual([diaryKey]);
+  });
+
+  it("21. Syncs avatars, DreamBoard photos, Doodle photo backdrops, and sealed-safe Letter photos with high-clarity caps", async () => {
+    expect(MEDIA_CAPS.photo.maxLongEdgePx).toBeLessThanOrEqual(2048);
+    expect(MEDIA_CAPS.photo.targetMinBytes).toBe(150 * 1024);
+    expect(MEDIA_CAPS.photo.targetMaxBytes).toBe(400 * 1024);
+    expect(MEDIA_CAPS.photo.thumbLongEdgePx).toBe(400);
+    expect(MEDIA_CAPS.photo.thumbTargetMaxBytes).toBe(50 * 1024);
+
+    const t = createTestBackend();
+    const manthan = await signUpUser(t, "av-m@us.app");
+    const saee = await signUpUser(t, "av-s@us.app");
+
+    const { spaceId } = await manthan.mutation(api.spaces.createSpace, { displayName: "Manthan" });
+    const { rawCode } = await manthan.mutation(api.spaces.createInvitation, { spaceId });
+    await saee.mutation(api.spaces.acceptInvitation, { inviteCode: rawCode, displayName: "Saee" });
+
+    // Owner updates own avatar -> partner reads live avatarR2Key immediately
+    const mAvatarKey = `spaces/${spaceId}/photo/manthan-avatar.webp`;
+    await manthan.mutation(api.spaces.updateProfile, {
+      spaceId,
+      displayName: "Manthan",
+      avatarR2Key: mAvatarKey,
+    });
+    const saeeSpaceView = await saee.query(api.spaces.getMySpace, {});
+    expect(saeeSpaceView?.partner?.avatarR2Key).toBe(mAvatarKey);
+
+    // DreamBoard photo key syncs cleanly
+    const dreamKey = `spaces/${spaceId}/photo/dream-kyoto.webp`;
+    const dreamThumbKey = `spaces/${spaceId}/thumb/dream-kyoto.webp`;
+    await saee.mutation(api.us.addDreamBoardItem, {
+      spaceId,
+      title: "Autumn Kyoto",
+      note: "Golden temple morning",
+      r2Key: dreamKey,
+      thumbR2Key: dreamThumbKey,
+    });
+    const board = await manthan.query(api.us.listDreamBoard, { spaceId });
+    expect(board[0]?.r2Key).toBe(dreamKey);
+    expect(board[0]?.thumbR2Key).toBe(dreamThumbKey);
+
+    // Doodle photo backdrop syncs cleanly
+    const doodleBgKey = `spaces/${spaceId}/photo/doodle-bg.webp`;
+    await manthan.mutation(api.doodles.ensureActiveDoodle, {
+      spaceId,
+      backgroundR2Key: doodleBgKey,
+    });
+    const doodlePartnerView = await saee.query(api.doodles.getActiveDoodle, { spaceId });
+    expect(doodlePartnerView.doodle?.backgroundR2Key).toBe(doodleBgKey);
+
+    // Sealed letter encloses photo key without leaking it before unlock
+    const letterImgKey = `spaces/${spaceId}/photo/capsule-enclosed.webp`;
+    const futureUnlock = Date.now() + 86_400_000;
+    const { id: sealedId } = await manthan.mutation(api.letters.createLetter, {
+      spaceId,
+      kind: "time_capsule",
+      title: "Secret Anniversary Note",
+      body: "Surprise enclosed photo",
+      unlockAt: futureUnlock,
+      timezone: "Asia/Kolkata",
+      mediaR2Keys: [letterImgKey],
+    });
+    const sealedPartnerRead = await saee.query(api.letters.getLetter, {
+      spaceId,
+      letterId: sealedId,
+    });
+    expect("mediaR2Keys" in sealedPartnerRead ? sealedPartnerRead.mediaR2Keys : []).toEqual([]);
   });
 });

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 let lastY = 0;
 let compacted = false;
+const hiddenKeys = new Set<string>();
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -32,6 +33,19 @@ export function resetTabScroll() {
   notify();
 }
 
+export function setTabBarHidden(key: string, hidden: boolean) {
+  const prevHidden = hiddenKeys.size > 0;
+  if (hidden) {
+    hiddenKeys.add(key);
+  } else {
+    hiddenKeys.delete(key);
+  }
+  const nextHidden = hiddenKeys.size > 0;
+  if (prevHidden !== nextHidden) {
+    notify();
+  }
+}
+
 export function useTabBarCollapsed(): boolean {
   return useSyncExternalStore(
     (cb) => {
@@ -39,6 +53,17 @@ export function useTabBarCollapsed(): boolean {
       return () => listeners.delete(cb);
     },
     () => compacted,
+    () => false,
+  );
+}
+
+export function useTabBarHidden(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    () => hiddenKeys.size > 0,
     () => false,
   );
 }

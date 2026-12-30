@@ -2,7 +2,7 @@ import { type ImageProps } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ComponentRef, forwardRef, type ReactNode, useEffect, useId, useState } from "react";
 import {
   AppState,
   Platform,
@@ -327,15 +327,15 @@ export function UsCard({
   );
 }
 
-export function SoftInput({
-  className,
-  style,
-  ...props
-}: TextInputProps & { className?: string }) {
+export const SoftInput = forwardRef<
+  ComponentRef<typeof TextInput>,
+  TextInputProps & { className?: string }
+>(function SoftInput({ className, style, ...props }, ref) {
   const colors = useThemeColors();
   const dark = useAppColorScheme() === "dark";
   return (
     <TextInput
+      ref={ref}
       placeholderTextColor={colors.mutedForeground}
       {...props}
       className={cn(
@@ -362,7 +362,7 @@ export function SoftInput({
       ]}
     />
   );
-}
+});
 
 export function SoftDot({ status }: { status: PresenceOption }) {
   const colors = useThemeColors();

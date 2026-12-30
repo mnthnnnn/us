@@ -1,9 +1,10 @@
 import { useMutation, useQuery } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 
+import { DuskPhotoFrame } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { RevealFlip3D, WaxSealUnlock } from "@/features/motion-primitives";
@@ -22,6 +23,7 @@ import { success } from "@/lib/haptics";
 import { symbolProps } from "@/lib/symbols";
 import { useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
+import { useR2Urls } from "@/lib/useR2Urls";
 
 export default function LetterDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -40,6 +42,12 @@ export default function LetterDetailScreen() {
   const sampleLetter = !live.isLive ? state.letters.find((l) => l.id === id) : undefined;
   const [reaction, setReaction] = useState<WarmReaction | null>(null);
   const [justUnlocked, setJustUnlocked] = useState(false);
+
+  const unlockedMediaKeys = useMemo(() => {
+    if (!liveLetter || ("sealed" in liveLetter && liveLetter.sealed)) return [];
+    return "mediaR2Keys" in liveLetter ? liveLetter.mediaR2Keys ?? [] : [];
+  }, [liveLetter]);
+  const unlockedMediaUrls = useR2Urls(live.spaceId, unlockedMediaKeys);
 
   if (live.isLive) {
     if (liveLetter === undefined) {
@@ -127,6 +135,17 @@ export default function LetterDetailScreen() {
               <Text className="font-display text-[20px] leading-[32px] text-foreground">
                 {letterBody}
               </Text>
+              {unlockedMediaKeys.map((key) => {
+                const uri = unlockedMediaUrls[key];
+                if (!uri) return null;
+                return (
+                  <DuskPhotoFrame
+                    key={key}
+                    source={{ uri }}
+                    style={{ height: 220, borderRadius: 20 }}
+                  />
+                );
+              })}
               <Text className="font-display-italic text-[17px] text-muted-foreground">
                 — {fromName}
               </Text>

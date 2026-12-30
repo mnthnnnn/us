@@ -85,22 +85,48 @@ async function encodeCompactFormat(
 
 /**
  * Smart high-clarity compression on-device BEFORE uploading to Cloudflare R2:
- * - Default mode: crisp 1920px retina WebP/JPEG (quality floor 0.72, target ~140-240 KB — zero visible quality drop)
+ * - Default mode: crisp <=2048px retina WebP/JPEG (quality floor 0.62, target ~150-400 KB — zero visible blur)
+ * - Optional explicit crop rect applied once before resize/encode
  * - Strips EXIF/GPS metadata automatically while preserving orientation & colour
- * - Generates a ~360px thumbnail (~28 KB) + soft blur placeholder
+ * - Generates a <=400px thumbnail (20-50 KB) + soft blur placeholder
  */
 export async function compressPhotoForUpload(input: {
   uri: string;
   width?: number;
   height?: number;
+  crop?: { originX: number; originY: number; width: number; height: number };
   keepOriginalQuality?: boolean;
 }): Promise<PreparedPhoto> {
+  let sourceUri = input.uri;
+  let sourceWidth = input.width;
+  let sourceHeight = input.height;
+
+  if (input.crop && input.crop.width > 1 && input.crop.height > 1) {
+    const cropped = await manipulateAsync(
+      sourceUri,
+      [
+        {
+          crop: {
+            originX: Math.max(0, Math.round(input.crop.originX)),
+            originY: Math.max(0, Math.round(input.crop.originY)),
+            width: Math.max(2, Math.round(input.crop.width)),
+            height: Math.max(2, Math.round(input.crop.height)),
+          },
+        },
+      ],
+      { compress: 0.96, format: SaveFormat.JPEG },
+    );
+    sourceUri = cropped.uri;
+    sourceWidth = cropped.width;
+    sourceHeight = cropped.height;
+  }
+
   if (input.keepOriginalQuality) {
     const resizeAction: [{ resize: { width?: number; height?: number } }] =
-      input.width && input.height
-        ? [{ resize: computeResizeDimensions(input.width, input.height, MEDIA_CAPS.photo.keepOriginalMaxLongEdgePx) }]
+      sourceWidth && sourceHeight
+        ? [{ resize: computeResizeDimensions(sourceWidth, sourceHeight, MEDIA_CAPS.photo.keepOriginalMaxLongEdgePx) }]
         : [{ resize: { width: MEDIA_CAPS.photo.keepOriginalMaxLongEdgePx } }];
-    const main = await encodeCompactFormat(input.uri, resizeAction, MEDIA_CAPS.photo.originalQuality);
+    const main = await encodeCompactFormat(sourceUri, resizeAction, MEDIA_CAPS.photo.originalQuality);
     const thumbResize: [{ resize: { width?: number; height?: number } }] = [
       { resize: computeResizeDimensions(main.width, main.height, MEDIA_CAPS.photo.thumbLongEdgePx) },
     ];
@@ -128,12 +154,12 @@ export async function compressPhotoForUpload(input: {
 
   outer: for (const edge of edgeSteps) {
     const resizeAction: [{ resize: { width?: number; height?: number } }] =
-      input.width && input.height
-        ? [{ resize: computeResizeDimensions(input.width, input.height, edge) }]
+      sourceWidth && sourceHeight
+        ? [{ resize: computeResizeDimensions(sourceWidth, sourceHeight, edge) }]
         : [{ resize: { width: edge } }];
 
     for (const q of qualities) {
-      const candidate = await encodeCompactFormat(input.uri, resizeAction, q);
+      const candidate = await encodeCompactFormat(sourceUri, resizeAction, q);
       if (!best || candidate.bytes < best.bytes) {
         best = candidate;
       }
@@ -153,7 +179,7 @@ export async function compressPhotoForUpload(input: {
   ];
   let thumb = await encodeCompactFormat(finalMain.uri, thumbResize, MEDIA_CAPS.photo.thumbQuality);
   if (thumb.bytes > MEDIA_CAPS.photo.thumbTargetMaxBytes) {
-    thumb = await encodeCompactFormat(finalMain.uri, thumbResize, 0.44);
+    thumb = await encodeCompactFormat(finalMain.uri, thumbResize, 0.5);
   }
 
   return {

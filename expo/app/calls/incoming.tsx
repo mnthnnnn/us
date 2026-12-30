@@ -17,6 +17,7 @@ import { impact, success } from "@/lib/haptics";
 import { symbolProps } from "@/lib/symbols";
 import { useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
+import { useSpaceAvatars } from "@/lib/useSpaceAvatars";
 
 export default function IncomingCallScreen() {
   const { mode = "audio", callId } = useLocalSearchParams<{
@@ -44,6 +45,8 @@ export default function IncomingCallScreen() {
   const partnerName = isLive ? live.partnerName : isSaee ? "Manthan" : "Saee";
   const resolvedMode = liveCall?.kind ?? mode;
   const avatarPreview = usePreviewPhotoUri(isSaee ? "manthan" : "saee");
+  const { partnerAvatarSrc } = useSpaceAvatars();
+  const callPartnerAvatar = partnerAvatarSrc ?? (avatarPreview.uri ? { uri: avatarPreview.uri } : null);
 
   useEffect(() => {
     const stopChime = startGentleRingChime("incoming", partnerName);
@@ -89,6 +92,7 @@ export default function IncomingCallScreen() {
   return (
     <View className="flex-1 bg-[#160A1E]">
       <DuskPhotoFrame
+        source={partnerAvatarSrc}
         previewKey={isSaee ? "manthan" : "saee"}
         style={StyleSheet.absoluteFill}
       />
@@ -126,7 +130,7 @@ export default function IncomingCallScreen() {
         <View className="items-center gap-6">
           <GlassAvatarRing
             size={152}
-            imageSource={avatarPreview.uri ? { uri: avatarPreview.uri } : null}
+            imageSource={callPartnerAvatar}
             fallbackInitial={partnerName.slice(0, 1)}
             active
             pulse

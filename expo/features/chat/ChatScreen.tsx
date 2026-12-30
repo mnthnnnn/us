@@ -7,6 +7,7 @@ import { SymbolView } from "expo-symbols";
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -14,6 +15,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  type TextInput,
   View,
 } from "react-native";
 import Animated, {
@@ -63,10 +65,11 @@ import {
   type QueuedChatItem,
 } from "@/lib/offlineChatQueue";
 import { symbolProps } from "@/lib/symbols";
-import { reportTabScroll } from "@/lib/tab-scroll";
+import { reportTabScroll, setTabBarHidden } from "@/lib/tab-scroll";
 import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
 import { useR2Urls } from "@/lib/useR2Urls";
+import { useSpaceAvatars } from "@/lib/useSpaceAvatars";
 
 const SPEEDS = ["1x", "1.5x", "2x"] as const;
 
@@ -159,7 +162,58 @@ export function ChatScreen() {
   const isSaee = !isLive && state.viewer === "saee";
   const selfName = isLive ? live.selfName : isSaee ? "Saee" : "Manthan";
   const partnerName = isLive ? live.partnerName : isSaee ? "Manthan" : "Saee";
-  const partnerAvatarPreview = usePreviewPhotoUri(isSaee ? "manthan" : "saee");
+  const { partnerAvatarSrc } = useSpaceAvatars();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
+  const [copiedToast, setCopiedToast] = useState(false);
+  const inputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+
+  useEffect(() => {
+    const showEv = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEv = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const s1 = Keyboard.addListener(showEv, () => {
+      setKeyboardOpen(true);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
+    });
+    const s2 = Keyboard.addListener(hideEv, () => {
+      setKeyboardOpen(false);
+    });
+
+    type WebWin = {
+      innerHeight: number;
+      visualViewport?: {
+        height: number;
+        addEventListener: (ev: string, cb: () => void) => void;
+        removeEventListener: (ev: string, cb: () => void) => void;
+      };
+    };
+    const webWin = (globalThis as unknown as { window?: WebWin }).window;
+    let cleanVv: (() => void) | undefined;
+    if (Platform.OS === "web" && webWin) {
+      const checkViewport = () => {
+        const vv = webWin.visualViewport;
+        if (!vv) return;
+        const shrunk = webWin.innerHeight - vv.height > 120;
+        setKeyboardOpen(shrunk);
+      };
+      webWin.visualViewport?.addEventListener("resize", checkViewport);
+      cleanVv = () => webWin.visualViewport?.removeEventListener("resize", checkViewport);
+    }
+
+    return () => {
+      s1.remove();
+      s2.remove();
+      cleanVv?.();
+    };
+  }, []);
+
+  const hideTabsNow = isFocused && (keyboardOpen || composerFocused);
+  useEffect(() => {
+    setTabBarHidden("chatKeyboard", hideTabsNow);
+    return () => {
+      setTabBarHidden("chatKeyboard", false);
+    };
+  }, [hideTabsNow]);
 
   const partnerPresence = isLive
     ? live.presenceList?.find((p) => p.userId !== live.userId) ?? null
@@ -774,7 +828,11 @@ export function ChatScreen() {
     : state.privacy.readReceiptsEnabled;
 
   const topPad = Platform.OS === "ios" ? Math.max(12, insets.top) : insets.top + 10;
-  const bottomComposerPad = Platform.OS === "web" ? tabClearance + 6 : 12;
+  const bottomComposerPad = hideTabsNow
+    ? Math.max(10, insets.bottom + 6)
+    : Platform.OS === "web"
+      ? tabClearance + 6
+      : 12;
 
   return (
     <KeyboardAvoidingView
@@ -807,7 +865,7 @@ export function ChatScreen() {
           <View className="flex-1 flex-row items-center gap-3">
             <GlassAvatarRing
               size={44}
-              imageSource={partnerAvatarPreview.uri ? { uri: partnerAvatarPreview.uri } : null}
+              imageSource={partnerAvatarSrc}
               fallbackInitial={partnerName.slice(0, 1)}
               active={headerPresence !== "Hidden"}
               pulse={headerPresence === "Available" || headerPresence === "Up for a call"}
@@ -858,62 +916,42 @@ export function ChatScreen() {
           </View>
         </View>
 
-        <View
-          className="mx-auto mt-3 w-full max-w-[560px] flex-row flex-wrap items-center justify-between gap-2 pt-2.5"
-          style={{
-            borderTopWidth: StyleSheet.hairlineWidth,
-            borderTopColor: dark ? "rgba(255,255,255,0.08)" : "rgba(180,110,130,0.14)",
-          }}
-        >
-          {pinnedCount > 0 ? (
-            <GlassPill
-              accent
-              onPress={() => router.push("/chat/pinned")}
-              className="min-h-[32px] gap-1.5 px-3.5 py-1"
-            >
-              <SymbolView {...symbolProps("pin.fill")} size={12} tintColor={colors.rose} />
-              <Text className="text-[12px] font-medium text-foreground">
-                Pinned ({pinnedCount})
-              </Text>
-            </GlassPill>
-          ) : (
-            <View />
-          )}
-
-          <View className="flex-row items-center gap-2.5">
-            <GlassPill
-              onPress={() => router.push("/calls/history")}
-              className="min-h-[32px] px-3.5 py-1"
-            >
-              <Text className="text-[12px] text-muted-foreground">Call history</Text>
-            </GlassPill>
-            {isLive ? (
-              offlineQueue.length > 0 ? (
-                <GlassPill
-                  accent
-                  onPress={() => void flushLiveQueue()}
-                  className="min-h-[32px] px-3.5 py-1"
-                >
-                  <Text className="text-[12px] font-medium text-foreground">
-                    Retry {offlineQueue.length} queued
-                  </Text>
-                </GlassPill>
-              ) : null
-            ) : (
+        {(pinnedCount > 0 || (isLive && offlineQueue.length > 0)) ? (
+          <View
+            className="mx-auto mt-2.5 w-full max-w-[560px] flex-row flex-wrap items-center justify-between gap-2 pt-2"
+            style={{
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: dark ? "rgba(255,255,255,0.08)" : "rgba(180,110,130,0.14)",
+            }}
+          >
+            {pinnedCount > 0 ? (
               <GlassPill
-                onPress={() => {
-                  if (state.offlinePreview) flushOfflineMessages();
-                  else toggleOfflinePreview();
-                }}
-                className="min-h-[32px] px-3.5 py-1"
+                accent
+                onPress={() => router.push("/chat/pinned")}
+                className="min-h-[30px] gap-1.5 px-3 py-1"
               >
-                <Text className="text-[12px] text-muted-foreground">
-                  {state.offlinePreview ? "Offline (reconnect)" : "Simulate offline"}
+                <SymbolView {...symbolProps("pin.fill")} size={11} tintColor={colors.rose} />
+                <Text className="text-[11.5px] font-medium text-foreground">
+                  Pinned ({pinnedCount})
                 </Text>
               </GlassPill>
+            ) : (
+              <View />
             )}
+
+            {isLive && offlineQueue.length > 0 ? (
+              <GlassPill
+                accent
+                onPress={() => void flushLiveQueue()}
+                className="min-h-[30px] px-3 py-1"
+              >
+                <Text className="text-[11.5px] font-medium text-foreground">
+                  Retry {offlineQueue.length} queued
+                </Text>
+              </GlassPill>
+            ) : null}
           </View>
-        </View>
+        ) : null}
       </View>
 
       {/* Message stream */}
@@ -1016,6 +1054,14 @@ export function ChatScreen() {
                         className={`max-w-[86%] ${mine ? "self-end" : "self-start"}`}
                       >
                         <View className={`max-w-full flex-row items-end gap-1.5 ${mine ? "flex-row-reverse" : "flex-row"}`}>
+                        {!mine ? (
+                          <GlassAvatarRing
+                            size={22}
+                            imageSource={partnerAvatarSrc}
+                            fallbackInitial={partnerName.slice(0, 1)}
+                            active={false}
+                          />
+                        ) : null}
                         <Pressable
                           onLongPress={() => {
                             tick();
@@ -1483,6 +1529,12 @@ export function ChatScreen() {
             </Text>
           ) : null}
 
+          {copiedToast ? (
+            <View className="self-center rounded-full bg-rose px-3.5 py-1">
+              <Text className="text-[12px] font-semibold text-white">Message copied ✓</Text>
+            </View>
+          ) : null}
+
           {showAttachTray ? (
             <View className="flex-row flex-wrap gap-2 pb-1">
               {[
@@ -1556,8 +1608,14 @@ export function ChatScreen() {
               />
 
               <SoftInput
+                ref={inputRef}
                 value={text}
                 onChangeText={notifyTyping}
+                onFocus={() => {
+                  setComposerFocused(true);
+                  setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+                }}
+                onBlur={() => setComposerFocused(false)}
                 placeholder={`Message ${partnerName}...`}
                 className="flex-1 rounded-full"
                 style={{ minHeight: 44 }}
@@ -1651,8 +1709,32 @@ export function ChatScreen() {
                         onPress: () => {
                           setReplyTo(actionMsg);
                           setActionMsg(null);
+                          setTimeout(() => inputRef.current?.focus(), 140);
                         },
                       },
+                      ...(actionMsg.body && !actionMsg.deletedForBoth
+                        ? [
+                            {
+                              label: "Copy message",
+                              icon: "doc.on.doc" as const,
+                              onPress: () => {
+                                const webNav = (
+                                  globalThis as unknown as {
+                                    navigator?: {
+                                      clipboard?: { writeText?: (txt: string) => Promise<void> };
+                                    };
+                                  }
+                                ).navigator;
+                                if (Platform.OS === "web" && webNav?.clipboard?.writeText) {
+                                  void webNav.clipboard.writeText(actionMsg.body).catch(() => {});
+                                }
+                                setCopiedToast(true);
+                                setTimeout(() => setCopiedToast(false), 1800);
+                                setActionMsg(null);
+                              },
+                            },
+                          ]
+                        : []),
                       {
                         label: actionMsg.pinned ? "Unpin message" : "Pin to top",
                         icon: "pin" as const,

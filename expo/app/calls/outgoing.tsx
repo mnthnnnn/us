@@ -17,6 +17,7 @@ import { useDemo } from "@/lib/demo-store";
 import { impact, tick } from "@/lib/haptics";
 import { symbolProps } from "@/lib/symbols";
 import { useLiveUs } from "@/lib/useLiveUs";
+import { useSpaceAvatars } from "@/lib/useSpaceAvatars";
 
 export default function OutgoingCallScreen() {
   const { mode = "audio" } = useLocalSearchParams<{ mode?: "audio" | "video" }>();
@@ -40,6 +41,8 @@ export default function OutgoingCallScreen() {
   const isSaee = !isLive && state.viewer === "saee";
   const partnerName = isLive ? live.partnerName : isSaee ? "Manthan" : "Saee";
   const avatarPreview = usePreviewPhotoUri(isSaee ? "manthan" : "saee");
+  const { partnerAvatarSrc } = useSpaceAvatars();
+  const callPartnerAvatar = partnerAvatarSrc ?? (avatarPreview.uri ? { uri: avatarPreview.uri } : null);
 
   useEffect(() => {
     const stopChime = startGentleRingChime("outgoing");
@@ -90,6 +93,7 @@ export default function OutgoingCallScreen() {
   return (
     <View className="flex-1 bg-[#160A1E]">
       <DuskPhotoFrame
+        source={partnerAvatarSrc}
         previewKey={isSaee ? "manthan" : "saee"}
         style={StyleSheet.absoluteFill}
       />
@@ -125,7 +129,7 @@ export default function OutgoingCallScreen() {
         <View className="items-center gap-6">
           <GlassAvatarRing
             size={146}
-            imageSource={avatarPreview.uri ? { uri: avatarPreview.uri } : null}
+            imageSource={callPartnerAvatar}
             fallbackInitial={partnerName.slice(0, 1)}
             active
             pulse

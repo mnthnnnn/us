@@ -355,19 +355,25 @@ export function HomeScreen() {
 
   const previewPartnerUri = usePreviewPhotoUri(isSaee ? "manthan" : "saee");
   const previewSelfUri = usePreviewPhotoUri(isSaee ? "saee" : state.littlePhotoKey);
+  const localSelfAvatar = state.profiles[isSaee ? "saee" : "manthan"].localAvatarUri;
+  const localPartnerAvatar = state.profiles[isSaee ? "manthan" : "saee"].localAvatarUri;
 
   const selfAvatarSrc =
     isLive && selfAvatarUrl
       ? { uri: selfAvatarUrl }
-      : previewSelfUri.uri
-        ? { uri: previewSelfUri.uri }
-        : null;
+      : localSelfAvatar
+        ? { uri: localSelfAvatar }
+        : previewSelfUri.uri
+          ? { uri: previewSelfUri.uri }
+          : null;
   const partnerAvatarSrc =
     isLive && partnerAvatarUrl
       ? { uri: partnerAvatarUrl }
-      : previewPartnerUri.uri
-        ? { uri: previewPartnerUri.uri }
-        : null;
+      : localPartnerAvatar
+        ? { uri: localPartnerAvatar }
+        : previewPartnerUri.uri
+          ? { uri: previewPartnerUri.uri }
+          : null;
 
   const nextPlan = isLive ? summary?.nextPlan ?? null : state.plans.find((p) => p.stage !== "done") ?? null;
   const resurfacedMemory = isLive
@@ -875,23 +881,23 @@ export function HomeScreen() {
         />
       </Animated.View>
 
-      {/* Premium Feed Compose & World Bar (Post Photo / Post Reel / Clips / Memories / Diary) */}
+      {/* Calm Feed Compose & Diary Bar */}
       <Animated.View entering={enter(3)} style={{ marginBottom: 18 }}>
         <GlassSheet className="gap-3 px-4 py-4" style={{ borderRadius: 26 }}>
           <View className="flex-row items-center justify-between">
             <Text className="text-[10.5px] font-semibold tracking-[1.5px] text-rose">
-              SHARE TO OUR FEED
+              MAKE A MOMENT
             </Text>
             <Pressable
               accessibilityRole="button"
               onPress={() => {
                 tick();
-                router.push("/memories/clips");
+                router.push("/us/diary");
               }}
               className="flex-row items-center gap-1"
             >
-              <SymbolView {...symbolProps("play.rectangle.fill")} size={12} tintColor={colors.mutedForeground} />
-              <Text className="text-[11.5px] font-semibold text-muted-foreground">Clips feed ›</Text>
+              <SymbolView {...symbolProps("book.fill")} size={12} tintColor={colors.mutedForeground} />
+              <Text className="text-[11.5px] font-semibold text-muted-foreground">Our Diary ›</Text>
             </Pressable>
           </View>
 
@@ -931,21 +937,6 @@ export function HomeScreen() {
               <SymbolView {...symbolProps("play.fill")} size={15} tintColor="#FFF8F0" />
               <Text className="text-[13.5px] font-semibold text-[#FFF8F0]">Post Reel</Text>
             </Pressable>
-          </View>
-
-          <View className="flex-row gap-2">
-            <GlassPill onPress={() => router.push("/(tabs)/memories")} className="flex-1 min-h-[38px]">
-              <Text className="text-[12px] font-semibold text-foreground">Memories</Text>
-            </GlassPill>
-            <GlassPill onPress={() => router.push("/us/diary")} className="flex-1 min-h-[38px]">
-              <Text className="text-[12px] font-semibold text-foreground">Diary</Text>
-            </GlassPill>
-            <GlassPill onPress={() => router.push("/us/scrapbook")} className="flex-1 min-h-[38px]">
-              <Text className="text-[12px] font-semibold text-foreground">Scrapbook</Text>
-            </GlassPill>
-            <GlassPill onPress={() => router.push("/us/doodle")} className="flex-1 min-h-[38px]">
-              <Text className="text-[12px] font-semibold text-foreground">Doodle</Text>
-            </GlassPill>
           </View>
         </GlassSheet>
       </Animated.View>
@@ -994,59 +985,6 @@ export function HomeScreen() {
                 </View>
               </View>
             </UsCard>
-          </Pressable>
-        </Animated.View>
-      ) : null}
-
-      {hasClip ? (
-        <Animated.View entering={enter(3)} style={{ marginBottom: 18 }}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              tick();
-              router.push("/memories/clips");
-            }}
-            className="overflow-hidden rounded-card active:scale-[0.99]"
-            style={{
-              height: 126,
-              borderWidth: 1,
-              borderColor: dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.92)",
-              shadowColor: "#3D1E3A",
-              shadowOpacity: 0.1,
-              shadowRadius: 18,
-              shadowOffset: { width: 0, height: 8 },
-            }}
-          >
-            <DuskPhotoFrame previewKey="hero" previewIndex={2} style={StyleSheet.absoluteFill} />
-            <LinearGradient
-              colors={["rgba(38,16,38,0.82)", "rgba(38,16,38,0.34)"]}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={StyleSheet.absoluteFill}
-            />
-            <View className="flex-1 flex-row items-center justify-between px-5">
-              <View className="flex-1 gap-1 pr-3">
-                <Text className="text-[11px] font-semibold tracking-[1.4px] text-softGold">
-                  PRIVATE REELS · JUST US
-                </Text>
-                <Text numberOfLines={1} className="font-display text-[20px] text-[#FFF8F0]">
-                  {clipTitle}
-                </Text>
-                <Text className="text-[13px] text-[#FFF8F0]/85">
-                  Full-screen vertical moments for two
-                </Text>
-              </View>
-              <View
-                className="h-12 w-12 items-center justify-center rounded-full"
-                style={{
-                  backgroundColor: "rgba(255,255,255,0.22)",
-                  borderWidth: 1,
-                  borderColor: "rgba(255,255,255,0.45)",
-                }}
-              >
-                <SymbolView {...symbolProps("play.fill")} size={20} tintColor="#FFF8F0" />
-              </View>
-            </View>
           </Pressable>
         </Animated.View>
       ) : null}

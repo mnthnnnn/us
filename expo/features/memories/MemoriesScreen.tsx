@@ -356,40 +356,6 @@ export function MemoriesScreen() {
         </View>
       </Animated.View>
 
-      {/* Private Reels / Clips glass strip */}
-      <Animated.View entering={enter(1)} style={{ marginBottom: 22 }}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            tick();
-            router.push("/memories/clips");
-          }}
-        >
-          <GlassSheet variant="accent" className="flex-row items-center justify-between px-4 py-3.5">
-            <View className="flex-1 flex-row items-center gap-3 pr-2">
-              <View className="h-10 w-10 items-center justify-center rounded-full bg-white/40">
-                <SymbolView {...symbolProps("play.fill")} size={17} tintColor={colors.rose} />
-              </View>
-              <View className="flex-1">
-                <Text className="text-[14.5px] font-semibold text-foreground">
-                  Clips feed (Reels)
-                </Text>
-                <Text className="text-[12.5px] text-muted-foreground" style={tabularNums}>
-                  {isLive
-                    ? liveClipsPaginated.results.length > 0
-                      ? `${liveClipsPaginated.results.length}${liveClipsPaginated.status === "CanLoadMore" ? "+" : ""} private clips · instant feed`
-                      : "Full-screen vertical feed of your own clips"
-                    : localManifest?.clips.length
-                      ? `${localManifest.clips.length} private clips · full-screen vertical feed`
-                      : "Full-screen vertical feed of your own clips"}
-                </Text>
-              </View>
-            </View>
-            <SymbolView {...symbolProps("chevron.right")} size={15} tintColor={colors.mutedForeground} />
-          </GlassSheet>
-        </Pressable>
-      </Animated.View>
-
       {isLive ? (
         filter === "collections" && !selectedLiveCollectionId ? (
           (liveCollections ?? []).length === 0 ? (

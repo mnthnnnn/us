@@ -1,9 +1,9 @@
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useMemo } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Modal, Pressable, Text, View } from "react-native";
 
-import { GlassAvatarRing, GlassSheet } from "@/components/ui/LiquidGlass";
+import { GlassAvatarRing, GlassPill, GlassSheet, HeartBurstOverlay } from "@/components/ui/LiquidGlass";
 import { usePreviewPhotoUri } from "@/features/local-preview-media";
 import {
   AppBack,
@@ -15,7 +15,7 @@ import {
   UsCard,
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
-import { tick } from "@/lib/haptics";
+import { impact, tick } from "@/lib/haptics";
 import { symbolProps } from "@/lib/symbols";
 import { useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
@@ -28,10 +28,14 @@ export default function PartnerProfileScreen() {
   const isLive = live.isLive;
   const { state, sendLocalPing } = useDemo();
 
-  const isSaee = !isLive && state.viewer === "saee";
+  const isSaee = isLive
+    ? (live.selfName ?? "").toLowerCase().includes("saee")
+    : state.viewer === "saee";
   const partnerRole = isSaee ? "manthan" : "saee";
   const localPartner = state.profiles[partnerRole];
   const partnerPreview = usePreviewPhotoUri(partnerRole);
+  const [blockJokeOpen, setBlockJokeOpen] = useState(false);
+  const [blockBurstKey, setBlockBurstKey] = useState(0);
 
   const partnerName = isLive ? live.partnerName : localPartner.displayName;
   const nickname = isLive ? live.spaceData?.partner?.nickname : localPartner.nickname;
@@ -173,6 +177,55 @@ export default function PartnerProfileScreen() {
         startDateIso={isLive ? live.spaceData?.space?.daysStartDate : state.sharedSettings.daysStartDate}
         timezone={isLive ? live.spaceData?.preferences?.timezone : "Asia/Kolkata"}
       />
+
+      {/* Playful romantic non-functional Block button */}
+      <UsCard variant="subtle" className="mt-5 items-center gap-2.5 p-5">
+        <GlassPill
+          onPress={() => {
+            impact();
+            setBlockBurstKey((k) => k + 1);
+            setBlockJokeOpen(true);
+          }}
+          className="min-h-[46px] w-full justify-center"
+        >
+          <Text className="text-[14.5px] font-semibold text-rose">
+            Block {partnerName}
+          </Text>
+        </GlassPill>
+        <Pressable onPress={() => router.push("/settings/leave")}>
+          <Text className="text-center text-[12px] text-muted-foreground">
+            Genuine pause &amp; disconnect controls live in Privacy &amp; Care ›
+          </Text>
+        </Pressable>
+      </UsCard>
+
+      <Modal
+        visible={blockJokeOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setBlockJokeOpen(false)}
+      >
+        <View
+          className="flex-1 items-center justify-center px-6"
+          style={{ backgroundColor: "rgba(27,12,32,0.45)" }}
+        >
+          <GlassSheet hero variant="accent" className="w-full max-w-[360px] items-center gap-4 p-6">
+            <HeartBurstOverlay triggerKey={blockBurstKey} />
+            <View className="h-14 w-14 items-center justify-center rounded-full bg-white/80">
+              <SymbolView {...symbolProps("heart.fill")} size={26} tintColor={colors.rose} />
+            </View>
+            <Text className="text-center font-display text-[24px] leading-8 text-foreground">
+              Nice try 😌
+            </Text>
+            <Text className="text-center text-[15px] leading-6 text-muted-foreground">
+              {partnerName} cannot be blocked. {partnerRole === "manthan" ? "He" : "She"} is permanent.
+            </Text>
+            <View className="w-full pt-1">
+              <PrimaryAction label="Okay, fine ♡" onPress={() => setBlockJokeOpen(false)} />
+            </View>
+          </GlassSheet>
+        </View>
+      </Modal>
     </PaperPage>
   );
 }

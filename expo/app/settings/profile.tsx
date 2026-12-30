@@ -8,6 +8,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from "react-native-reanimated";
 
 import { Toggle } from "@/components/native/Toggle";
+import { CircleAvatarCropModal } from "@/components/ui/CircleAvatarCropModal";
 import { DateSelectField } from "@/components/ui/DateSelectField";
 import { GlassAvatarRing, GlassPill, GlassSheet } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
@@ -19,13 +20,15 @@ import {
   PaperDivider,
   PaperPage,
   PrimaryAction,
+  QuietAction,
   SectionHeading,
   SoftInput,
   UsCard,
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
 import { success, tick } from "@/lib/haptics";
-import { pickAndCompressPhoto } from "@/lib/media/pickMedia";
+import type { PreparedPhoto } from "@/lib/media/compressPhoto";
+import { pickRawPhotoAsset, type RawPickedPhoto } from "@/lib/media/pickMedia";
 import { useR2UploadClient } from "@/lib/media/useR2UploadClient";
 import { useReduceMotion } from "@/lib/motion";
 import { symbolProps } from "@/lib/symbols";
@@ -78,8 +81,13 @@ export default function ProfileSettingsScreen() {
   const [localAvatarPreview, setLocalAvatarPreview] = useState<string | undefined>(
     localProfile.localAvatarUri,
   );
+  const [rawPickedAvatar, setRawPickedAvatar] = useState<RawPickedPhoto | null>(null);
+  const [showCropModal, setShowCropModal] = useState(false);
+  const [pendingPreparedAvatar, setPendingPreparedAvatar] = useState<PreparedPhoto | null>(null);
   const [uploadedAvatarKey, setUploadedAvatarKey] = useState<string | undefined>(undefined);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadPct, setUploadPct] = useState(0);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -128,34 +136,55 @@ export default function ProfileSettingsScreen() {
     ? live.spaceData?.preferences?.themePreference ?? "light"
     : state.themePreference;
 
+  const uploadCroppedAvatar = async (prepared: PreparedPhoto) => {
+    setLocalAvatarPreview(prepared.uri);
+    setPendingPreparedAvatar(prepared);
+    setPhotoError(null);
+    if (!isLive || !live.spaceId) {
+      updateOwnProfile({ localAvatarUri: prepared.uri });
+      success();
+      setSavedToast(true);
+      setTimeout(() => setSavedToast(false), 2000);
+      return;
+    }
+
+    try {
+      setUploadingPhoto(true);
+      setUploadPct(8);
+      const res = await uploadClient.uploadPhoto(prepared, `${selfName} avatar`, (frac) => {
+        setUploadPct(Math.max(8, Math.min(99, Math.round(frac * 100))));
+      });
+      setUploadPct(100);
+      setUploadedAvatarKey(res.r2Key);
+      await updateProfile({
+        spaceId: live.spaceId,
+        displayName: nameDraft.trim() || selfName,
+        avatarR2Key: res.r2Key,
+      });
+      setPendingPreparedAvatar(null);
+      success();
+      setSavedToast(true);
+      setTimeout(() => setSavedToast(false), 2200);
+    } catch (err) {
+      setPhotoError(
+        err instanceof Error ? err.message : "Could not upload profile photo. Tap Retry.",
+      );
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handlePickPhoto = async () => {
     tick();
     setErrorMsg(null);
+    setPhotoError(null);
     try {
-      setUploadingPhoto(true);
-      const keepOrig = Boolean(live.spaceData?.preferences?.keepOriginalQuality);
-      const prepared = await pickAndCompressPhoto(keepOrig, true);
-      if (!prepared) return;
-      setLocalAvatarPreview(prepared.uri);
-      if (isLive && live.spaceId) {
-        const res = await uploadClient.uploadPhoto(prepared, `${selfName} avatar`);
-        setUploadedAvatarKey(res.r2Key);
-        await updateProfile({
-          spaceId: live.spaceId,
-          displayName: nameDraft.trim() || selfName,
-          avatarR2Key: res.r2Key,
-        });
-        success();
-        setSavedToast(true);
-        setTimeout(() => setSavedToast(false), 2000);
-      } else {
-        updateOwnProfile({ localAvatarUri: prepared.uri });
-        success();
-      }
+      const raw = await pickRawPhotoAsset(true);
+      if (!raw) return;
+      setRawPickedAvatar(raw);
+      setShowCropModal(true);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not update photo.");
-    } finally {
-      setUploadingPhoto(false);
+      setPhotoError(err instanceof Error ? err.message : "Could not open photo picker.");
     }
   };
 
@@ -243,10 +272,10 @@ export default function ProfileSettingsScreen() {
                 size={76}
                 tintColor={colorDraft}
                 imageSource={
-                  liveAvatarUrl
-                    ? { uri: liveAvatarUrl }
-                    : localAvatarPreview
-                      ? { uri: localAvatarPreview }
+                  localAvatarPreview
+                    ? { uri: localAvatarPreview }
+                    : liveAvatarUrl
+                      ? { uri: liveAvatarUrl }
                       : previewAvatar.uri
                         ? { uri: previewAvatar.uri }
                         : null
@@ -263,7 +292,7 @@ export default function ProfileSettingsScreen() {
                 }}
               >
                 <Text className="text-[10px] font-semibold text-white">
-                  {uploadingPhoto ? "..." : "Edit"}
+                  {uploadingPhoto ? `${uploadPct}%` : "Edit"}
                 </Text>
               </View>
             </Pressable>
@@ -276,10 +305,33 @@ export default function ProfileSettingsScreen() {
                 </Text>
               ) : null}
               <Text className="text-[12.5px] text-muted-foreground">
-                {isLive
-                  ? `Your profile · ${live.spaceData?.memberCount ?? 1} of 2 seats active`
-                  : "Sample preview · changes persist locally"}
+                {uploadingPhoto
+                  ? `Uploading cropped portrait (${uploadPct}%)...`
+                  : isLive
+                    ? `Your profile · ${live.spaceData?.memberCount ?? 1} of 2 seats active`
+                    : "Sample preview · changes persist locally"}
               </Text>
+              {uploadingPhoto ? (
+                <View className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/60">
+                  <View
+                    className="h-full rounded-full"
+                    style={{ width: `${uploadPct}%`, backgroundColor: colors.rose }}
+                  />
+                </View>
+              ) : null}
+              {photoError ? (
+                <View className="mt-1 flex-row items-center gap-2">
+                  <Text className="flex-1 text-[12px] font-medium text-destructive">
+                    {photoError}
+                  </Text>
+                  {pendingPreparedAvatar ? (
+                    <QuietAction
+                      label="Retry upload"
+                      onPress={() => void uploadCroppedAvatar(pendingPreparedAvatar)}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           </View>
 
@@ -493,6 +545,18 @@ export default function ProfileSettingsScreen() {
           }}
         />
       </UsCard>
+
+      <CircleAvatarCropModal
+        visible={showCropModal}
+        rawPhoto={rawPickedAvatar}
+        keepOriginalQuality={Boolean(live.spaceData?.preferences?.keepOriginalQuality)}
+        tintColor={colorDraft}
+        onCancel={() => setShowCropModal(false)}
+        onConfirm={(prepared) => {
+          setShowCropModal(false);
+          void uploadCroppedAvatar(prepared);
+        }}
+      />
     </PaperPage>
   );
 }

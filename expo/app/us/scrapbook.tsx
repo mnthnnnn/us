@@ -557,7 +557,9 @@ export default function ScrapbookPrintScreen() {
         let voiceDurationSec: number | undefined;
 
         if (preparedPhoto) {
-          const uploaded = await uploader.uploadPhoto(preparedPhoto, title, (p) => setUploadPct(p));
+          const uploaded = await uploader.uploadPhoto(preparedPhoto, title, (p) =>
+            setUploadPct(Math.round(p * 100)),
+          );
           r2Key = uploaded.r2Key;
           thumbR2Key = uploaded.thumbR2Key;
         }

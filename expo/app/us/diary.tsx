@@ -611,13 +611,13 @@ export default function OurDiaryScreen() {
 
         if (composeMode === "photo" && preparedPhotoObj) {
           const res = await uploader.uploadPhoto(preparedPhotoObj, title, (p) =>
-            setUploadProgress(p),
+            setUploadProgress(Math.round(p * 100)),
           );
           r2Key = res.r2Key;
           thumbR2Key = res.thumbR2Key;
         } else if (composeMode === "clip" && preparedClipObj) {
           const res = await uploader.uploadClip(preparedClipObj, title, (p) =>
-            setUploadProgress(p),
+            setUploadProgress(Math.round(p * 100)),
           );
           r2Key = res.r2Key;
           thumbR2Key = res.posterR2Key;

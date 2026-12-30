@@ -3,7 +3,7 @@ import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { LinearGradient } from "expo-linear-gradient";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tick } from "@/lib/haptics";
 import { useReduceMotion } from "@/lib/motion";
 import { symbolProps } from "@/lib/symbols";
-import { useTabBarCollapsed } from "@/lib/tab-scroll";
+import { useTabBarCollapsed, useTabBarHidden } from "@/lib/tab-scroll";
 import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
 import { useToastClearance } from "@/lib/toast-clearance";
 
@@ -164,9 +164,42 @@ export function FloatingTabBar({
   const insets = useSafeAreaInsets();
   const reduce = useReduceMotion();
   const collapsed = useTabBarCollapsed();
+  const storeHidden = useTabBarHidden();
+  const [viewportKeyboardOpen, setViewportKeyboardOpen] = useState(false);
   const [barWidth, setBarWidth] = useState(0);
 
-  useToastClearance(BAR_HEIGHT + BAR_GAP);
+  useEffect(() => {
+    const showSub = Keyboard.addListener("keyboardDidShow", () => setViewportKeyboardOpen(true));
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => setViewportKeyboardOpen(false));
+
+    let cleanVv: (() => void) | undefined;
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      const checkViewport = () => {
+        const vv = window.visualViewport;
+        if (!vv) return;
+        const shrunk = window.innerHeight - vv.height > 120;
+        const activeTag = document.activeElement?.tagName?.toLowerCase();
+        const inputActive = activeTag === "input" || activeTag === "textarea";
+        setViewportKeyboardOpen(shrunk && inputActive);
+      };
+      const vv = window.visualViewport;
+      vv?.addEventListener("resize", checkViewport);
+      window.addEventListener("focusout", checkViewport);
+      cleanVv = () => {
+        vv?.removeEventListener("resize", checkViewport);
+        window.removeEventListener("focusout", checkViewport);
+      };
+    }
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      cleanVv?.();
+    };
+  }, []);
+
+  const barHidden = storeHidden || viewportKeyboardOpen;
+
+  useToastClearance(barHidden ? 0 : BAR_HEIGHT + BAR_GAP);
 
   const routes = state.routes.filter((r) => {
     const o = descriptors[r.key].options as {
@@ -185,6 +218,8 @@ export function FloatingTabBar({
 
   const pillX = useSharedValue(0);
   const barScale = useSharedValue(1);
+  const barTranslateY = useSharedValue(0);
+  const barOpacity = useSharedValue(1);
 
   useEffect(() => {
     if (slotWidth <= 0) return;
@@ -193,17 +228,21 @@ export function FloatingTabBar({
   }, [activePos, pillX, reduce, slotWidth]);
 
   useEffect(() => {
-    const target = collapsed ? 0.94 : 1;
-    barScale.value = reduce ? target : withSpring(target, { dampingRatio: 0.88, duration: 280 });
-  }, [barScale, collapsed, reduce]);
+    const targetScale = barHidden ? 0.92 : collapsed ? 0.94 : 1;
+    const targetY = barHidden ? 130 : 0;
+    const targetOpacity = barHidden ? 0 : collapsed ? 0.94 : 1;
+    barScale.value = reduce ? targetScale : withSpring(targetScale, { dampingRatio: 0.88, duration: 260 });
+    barTranslateY.value = reduce ? targetY : withSpring(targetY, { dampingRatio: 0.9, duration: 240 });
+    barOpacity.value = targetOpacity;
+  }, [barHidden, barOpacity, barScale, barTranslateY, collapsed, reduce]);
 
   const slidingPillStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: pillX.value }],
   }));
 
   const barWrapStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: barScale.value }],
-    opacity: collapsed ? 0.94 : 1,
+    transform: [{ translateY: barTranslateY.value }, { scale: barScale.value }],
+    opacity: barOpacity.value,
   }));
 
   const glass = {
@@ -240,7 +279,7 @@ export function FloatingTabBar({
         }
       />
       <View
-        pointerEvents="box-none"
+        pointerEvents={barHidden ? "none" : "box-none"}
         style={{
           position: "absolute",
           left: 0,

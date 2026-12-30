@@ -104,15 +104,41 @@ export function UsScreen() {
           <View className="flex-row items-center">
             <GlassAvatarRing
               size={44}
-              imageSource={saeeAvatar.uri ? { uri: saeeAvatar.uri } : null}
-              fallbackInitial="S"
+              tintColor={partnerColor}
+              imageSource={
+                partnerAvatarUrl
+                  ? { uri: partnerAvatarUrl }
+                  : partnerProfileLocal.localAvatarUri
+                    ? { uri: partnerProfileLocal.localAvatarUri }
+                    : isSaee
+                      ? manthanAvatar.uri
+                        ? { uri: manthanAvatar.uri }
+                        : null
+                      : saeeAvatar.uri
+                        ? { uri: saeeAvatar.uri }
+                        : null
+              }
+              fallbackInitial={partnerName.slice(0, 1)}
               active
             />
             <View style={{ marginLeft: -12 }}>
               <GlassAvatarRing
                 size={44}
-                imageSource={manthanAvatar.uri ? { uri: manthanAvatar.uri } : null}
-                fallbackInitial="M"
+                tintColor={selfColor}
+                imageSource={
+                  selfAvatarUrl
+                    ? { uri: selfAvatarUrl }
+                    : selfProfileLocal.localAvatarUri
+                      ? { uri: selfProfileLocal.localAvatarUri }
+                      : isSaee
+                        ? saeeAvatar.uri
+                          ? { uri: saeeAvatar.uri }
+                          : null
+                        : manthanAvatar.uri
+                          ? { uri: manthanAvatar.uri }
+                          : null
+                }
+                fallbackInitial={selfName.slice(0, 1)}
                 active
               />
             </View>

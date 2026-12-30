@@ -27,6 +27,7 @@ import { impact, tick } from "@/lib/haptics";
 import { symbolProps } from "@/lib/symbols";
 import { tabularNums, useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
+import { useSpaceAvatars } from "@/lib/useSpaceAvatars";
 
 function WebMediaView({
   stream,
@@ -129,6 +130,8 @@ export default function ActiveCallScreen() {
   const isSaee = !isLive && state.viewer === "saee";
   const partnerName = isLive ? live.partnerName : isSaee ? "Manthan" : "Saee";
   const partnerPreview = usePreviewPhotoUri(isSaee ? "manthan" : "saee");
+  const { partnerAvatarSrc, selfAvatarSrc } = useSpaceAvatars();
+  const resolvedPartnerAvatar = partnerAvatarSrc ?? (partnerPreview.uri ? { uri: partnerPreview.uri } : null);
 
   const [seconds, setSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -510,6 +513,7 @@ export default function ActiveCallScreen() {
       ) : null}
 
       <DuskPhotoFrame
+        source={partnerAvatarSrc}
         previewKey={isSaee ? "manthan" : "saee"}
         style={StyleSheet.absoluteFill}
       />
@@ -593,7 +597,11 @@ export default function ActiveCallScreen() {
             {remoteHasVideo && remoteStream && Platform.OS === "web" ? (
               <WebMediaView stream={remoteStream} style={{ width: "100%", height: "100%" }} />
             ) : (
-              <DuskPhotoFrame previewKey={isSaee ? "manthan" : "saee"} style={StyleSheet.absoluteFill} />
+              <DuskPhotoFrame
+                source={partnerAvatarSrc}
+                previewKey={isSaee ? "manthan" : "saee"}
+                style={StyleSheet.absoluteFill}
+              />
             )}
 
             <View
@@ -609,6 +617,7 @@ export default function ActiveCallScreen() {
                 />
               ) : (
                 <DuskPhotoFrame
+                  source={selfAvatarSrc}
                   previewKey={isSaee ? "saee" : "manthan"}
                   style={{ width: 92, height: 124 }}
                 />
@@ -622,7 +631,7 @@ export default function ActiveCallScreen() {
           <View className="items-center gap-4">
             <GlassAvatarRing
               size={154}
-              imageSource={partnerPreview.uri ? { uri: partnerPreview.uri } : null}
+              imageSource={resolvedPartnerAvatar}
               fallbackInitial={partnerName.slice(0, 1)}
               active
             />
