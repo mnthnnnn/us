@@ -1,7 +1,9 @@
 /* eslint-disable no-restricted-globals */
-const CACHE_NAME = "us-app-shell-v2";
+const CACHE_NAME = "us-app-shell-v3";
 const APP_SHELL_URLS = [
   "/",
+  "/for-saee.html",
+  "/download.html",
   "/manifest.webmanifest",
   "/offline.html",
   "/icons/icon-192.png",
