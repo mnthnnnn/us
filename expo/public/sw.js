@@ -130,6 +130,10 @@ self.addEventListener("push", (event) => {
         icon: "/icons/icon-192.png",
         badge: "/icons/icon-192.png",
         tag: payload.isCall ? "us-incoming-call" : payload.tag,
+        vibrate:
+          payload.tag === "us-heartbeat"
+            ? [42, 125, 32, 220, 42, 125, 32]
+            : undefined,
         requireInteraction: Boolean(payload.isCall),
         data: { route: payload.route || "/" },
       }),

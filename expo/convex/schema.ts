@@ -154,6 +154,29 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_space_sender_created", ["spaceId", "senderId", "createdAt"]),
 
+  heartbeatStates: defineTable({
+    spaceId: v.id("spaces"),
+    userId: v.id("users"),
+    holding: v.boolean(),
+    startedAt: v.optional(v.number()),
+    lastPulseAt: v.number(),
+    pausedByMe: v.optional(v.boolean()),
+    lastNotifiedAt: v.optional(v.number()),
+  })
+    .index("by_space", ["spaceId"])
+    .index("by_space_user", ["spaceId", "userId"]),
+
+  heartbeatMoments: defineTable({
+    spaceId: v.id("spaces"),
+    senderId: v.id("users"),
+    durationMs: v.number(),
+    togetherMerge: v.boolean(),
+    dateIso: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_space_created", ["spaceId", "createdAt"])
+    .index("by_space_date", ["spaceId", "dateIso"]),
+
   presence: defineTable({
     spaceId: v.id("spaces"),
     userId: v.id("users"),

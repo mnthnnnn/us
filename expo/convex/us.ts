@@ -30,6 +30,7 @@ export const getHomeSummary = query({
       recentMessages,
       todayQuestion,
       homePins,
+      heartbeatStates,
       counts,
     ] = await Promise.all([
       ctx.db.query("plans").withIndex("by_space_starts", (q) => q.eq("spaceId", args.spaceId)).order("asc").take(10),
@@ -42,6 +43,7 @@ export const getHomeSummary = query({
       ctx.db.query("messages").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(40),
       ctx.db.query("dailyQuestions").withIndex("by_space_date", (q) => q.eq("spaceId", args.spaceId).eq("dateKey", todayDateKey)).unique(),
       ctx.db.query("homePins").withIndex("by_space_status_show", (q) => q.eq("spaceId", args.spaceId).eq("status", "active").lte("showFromAt", now)).order("desc").take(4),
+      ctx.db.query("heartbeatStates").withIndex("by_space", (q) => q.eq("spaceId", args.spaceId)).take(4),
       Promise.all([
         ctx.db.query("musicItems").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(50),
         ctx.db.query("gratitude").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(50),
@@ -81,9 +83,17 @@ export const getHomeSummary = query({
 
     const partnerDayAnswer = todayAnswers.find((a) => a.authorId !== userId && !a.skipped) ?? null;
     const myDayAnswer = todayAnswers.find((a) => a.authorId === userId) ?? null;
+    const partnerHeart = heartbeatStates.find((h) => h.userId !== userId) ?? null;
+    const myHeart = heartbeatStates.find((h) => h.userId === userId) ?? null;
     const daysCutoff = myPrefs?.lastViewedDaysAt ?? 0;
+    const partnerHeartbeatLive = Boolean(
+      !myHeart?.pausedByMe &&
+        ((partnerHeart?.holding && now - partnerHeart.lastPulseAt <= 25_000) ||
+          (partnerHeart && partnerHeart.lastPulseAt > daysCutoff)),
+    );
     const daysBadge = Boolean(
-      partnerDayAnswer && (!myDayAnswer || partnerDayAnswer.updatedAt > daysCutoff),
+      partnerHeartbeatLive ||
+        (partnerDayAnswer && (!myDayAnswer || partnerDayAnswer.updatedAt > daysCutoff)),
     );
 
     const memoriesCutoff = myPrefs?.lastViewedMemoriesAt ?? 0;

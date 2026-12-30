@@ -80,6 +80,34 @@ export function heartbeatHaptic() {
   }, 130);
 }
 
+/**
+ * Physiological two-beat lub-dub (~72 BPM cadence) whose warmth/intensity grows gently with hold duration.
+ */
+export function heartbeatLubDubHaptic(intensity = 0.5) {
+  if (!getHapticsEnabled()) return;
+  const clamped = Math.max(0.25, Math.min(1, intensity));
+  if (Platform.OS === "web") {
+    const lub = Math.round(28 + clamped * 30);
+    const dub = Math.round(20 + clamped * 22);
+    pulseWebVibration([lub, 118, dub]);
+    return;
+  }
+  const firstStyle =
+    clamped > 0.7
+      ? Haptics.ImpactFeedbackStyle.Heavy
+      : Haptics.ImpactFeedbackStyle.Medium;
+  const secondStyle =
+    clamped > 0.75
+      ? Haptics.ImpactFeedbackStyle.Medium
+      : Haptics.ImpactFeedbackStyle.Light;
+  Haptics.impactAsync(firstStyle).catch(() => {});
+  setTimeout(() => {
+    if (getHapticsEnabled()) {
+      Haptics.impactAsync(secondStyle).catch(() => {});
+    }
+  }, 155);
+}
+
 /** Gentle petal heart burst haptic. */
 export function heartBurstHaptic() {
   if (!getHapticsEnabled()) return;

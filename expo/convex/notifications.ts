@@ -209,7 +209,7 @@ export const dispatchMemberNotification = internalMutation({
     if (pref && !isEssential) {
       if (args.category === "daily_question" && !pref.dailyQuestionReminder) return { skipped: "category" };
       if (args.category === "little_window" && !pref.littleWindowUpdates) return { skipped: "category" };
-      if (args.category === "ping" && !pref.thinkingOfYouPing) return { skipped: "category" };
+      if ((args.category === "ping" || args.category === "heartbeat") && !pref.thinkingOfYouPing) return { skipped: "category" };
       if (args.category === "letter_unlock" && !pref.letterUnlocks) return { skipped: "category" };
       if (args.category === "plan_reminder" && !pref.importantDates) return { skipped: "category" };
       if (args.category === "goal_encouragement" && !pref.goalEncouragements) return { skipped: "category" };
@@ -269,6 +269,7 @@ export const dispatchMemberNotification = internalMutation({
         body: bodyForLockScreen,
         route: args.targetRoute,
         isCall: Boolean(args.isCall || args.category === "call"),
+        isHighPriority: args.category === "heartbeat",
       });
     }
 
@@ -284,7 +285,12 @@ export const dispatchMemberNotification = internalMutation({
         route: args.targetRoute,
         badgeCount: DIRECT_BADGE_CATEGORIES.has(args.category) ? badgeCount : 0,
         isCall: Boolean(args.isCall || args.category === "call"),
-        tag: args.category === "call" ? "us-incoming-call" : `us-${args.category}`,
+        tag:
+          args.category === "call"
+            ? "us-incoming-call"
+            : args.category === "heartbeat"
+              ? "us-heartbeat"
+              : `us-${args.category}`,
       });
     }
 
@@ -302,6 +308,7 @@ export const sendExpoPush = internalAction({
     body: v.string(),
     route: v.string(),
     isCall: v.optional(v.boolean()),
+    isHighPriority: v.optional(v.boolean()),
     widgetType: v.optional(v.string()),
   },
   handler: async (_ctx, args) => {
@@ -320,7 +327,7 @@ export const sendExpoPush = internalAction({
         ...(args.widgetType ? { type: args.widgetType } : {}),
       },
       sound: args.widgetType ? null : "default",
-      priority: args.isCall || args.widgetType ? "high" : "default",
+      priority: args.isCall || args.isHighPriority || args.widgetType ? "high" : "default",
       channelId: args.isCall ? "incoming-calls" : "default",
       categoryId: args.isCall ? "incoming-call" : undefined,
     }));

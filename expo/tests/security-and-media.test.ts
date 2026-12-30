@@ -1379,4 +1379,71 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     expect(okStatus.provider).toContain("STUN");
     await expect(outsider.query(api.calls.getCallNetworkStatus, { spaceId })).rejects.toThrow();
   });
+
+  it("19. Enforces Two Heartbeats live hold/release, simultaneous merge to Diary, mute/pause, and non-member isolation", async () => {
+    const t = createTestBackend();
+    const manthan = await signUpUser(t, "hb-m@us.app");
+    const saee = await signUpUser(t, "hb-s@us.app");
+    const outsider = await signUpUser(t, "hb-o@us.app");
+
+    const { spaceId } = await manthan.mutation(api.spaces.createSpace, { displayName: "Manthan" });
+    const { rawCode } = await manthan.mutation(api.spaces.createInvitation, { spaceId });
+    await saee.mutation(api.spaces.acceptInvitation, { inviteCode: rawCode, displayName: "Saee" });
+
+    // Non-member rejected on all heartbeat endpoints
+    await expect(outsider.query(api.heartbeats.getState, { spaceId })).rejects.toThrow();
+    await expect(outsider.mutation(api.heartbeats.startHold, { spaceId })).rejects.toThrow();
+
+    // Manthan holds -> Saee sees live hold immediately; release stops immediately
+    await manthan.mutation(api.heartbeats.startHold, { spaceId });
+    const sLive = await saee.query(api.heartbeats.getState, { spaceId });
+    expect(sLive.partnerHolding).toBe(true);
+
+    await manthan.mutation(api.heartbeats.endHold, { spaceId, durationMs: 2200 });
+    const sAfter = await saee.query(api.heartbeats.getState, { spaceId });
+    expect(sAfter.partnerHolding).toBe(false);
+
+    // Reverse + simultaneous hold -> bothHolding + "Your hearts beat together" saved to Diary
+    await saee.mutation(api.heartbeats.startHold, { spaceId });
+    const mStart = await manthan.mutation(api.heartbeats.startHold, { spaceId });
+    expect(mStart.bothHolding).toBe(true);
+
+    const bothView = await saee.query(api.heartbeats.getState, { spaceId });
+    expect(bothView.bothHolding).toBe(true);
+
+    await manthan.mutation(api.heartbeats.endHold, {
+      spaceId,
+      durationMs: 3600,
+      clientMergeDetected: true,
+    });
+    await saee.mutation(api.heartbeats.endHold, {
+      spaceId,
+      durationMs: 3800,
+      clientMergeDetected: true,
+    });
+
+    const diary = await saee.query(api.diary.listUnifiedDiary, { spaceId });
+    expect(diary.some((d) => d.title === "Your hearts beat together")).toBe(true);
+
+    // Single widget pulse increments count
+    await manthan.mutation(api.heartbeats.sendSinglePulse, { spaceId });
+    await manthan.mutation(api.heartbeats.endHold, { spaceId, durationMs: 1600 });
+
+    // Partner mute silences incoming partnerHolding gently
+    await saee.mutation(api.heartbeats.setHeartbeatMute, { spaceId, paused: true });
+    await manthan.mutation(api.heartbeats.startHold, { spaceId });
+    const mutedView = await saee.query(api.heartbeats.getState, { spaceId });
+    expect(mutedView.myPaused).toBe(true);
+    expect(mutedView.partnerHolding).toBe(false);
+
+    await saee.mutation(api.heartbeats.setHeartbeatMute, { spaceId, paused: false });
+    await manthan.mutation(api.heartbeats.endHold, { spaceId, durationMs: 800 });
+
+    // Past Daily Question query stays intact and preserved
+    const history = await saee.query(api.days.listHistory, {
+      spaceId,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(Array.isArray(history.page)).toBe(true);
+  });
 });

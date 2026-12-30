@@ -28,6 +28,7 @@ import { platformStackOptions } from "../components/native/stackOptions";
 import { OSBridge } from "../components/os/OSBridge";
 import { AppLockGuard } from "../components/security/AppLockGuard";
 import { CallWatcherBridge } from "../components/calls/CallWatcherBridge";
+import { HeartbeatWatcherBridge } from "../components/heartbeats/HeartbeatWatcherBridge";
 import { ExpandHost } from "../components/ui/ExpandCard";
 import { IncomingAlertBannerHost } from "../components/ui/IncomingAlertBanner";
 import { PwaShellBridge } from "../components/pwa/PwaShellBridge";
@@ -128,6 +129,7 @@ export default function RootLayout() {
                     <OSBridge />
                     <PwaShellBridge />
                     <CallWatcherBridge />
+                    <HeartbeatWatcherBridge />
                     <AppLockGuard />
                     <StatusBar style="auto" />
                     <ExpandHost>

@@ -293,3 +293,25 @@ export function startGentleRingtone(
     }
   };
 }
+
+/**
+ * Plays one soft physiological lub-dub heartbeat sound whose warmth scales gently with hold duration.
+ * Honors sound mute, volume setting, and quiet hours.
+ */
+export function playHeartbeatLubDub(intensity = 0.5): void {
+  if (!soundCfg.enabled || soundCfg.inQuietHours) return;
+  if (Platform.OS !== "web") {
+    return;
+  }
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const clamped = Math.max(0.25, Math.min(1, intensity));
+  try {
+    // Lub (first heart sound)
+    scheduleTone(ctx, 64, 0, 0.11, 0.08 + clamped * 0.07, "sine", 42);
+    // Dub (second softer beat ~165ms later)
+    scheduleTone(ctx, 54, 0.165, 0.12, 0.06 + clamped * 0.055, "sine", 36);
+  } catch {
+    // Ignore audio context autoplay gating safely
+  }
+}

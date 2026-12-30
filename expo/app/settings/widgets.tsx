@@ -36,7 +36,7 @@ export default function WidgetsSettingsScreen() {
   const { state, sendLocalPing } = useDemo();
 
   const updatePrefs = useMutation(api.spaces.updatePreferences);
-  const sendPingLive = useMutation(api.days.sendPing);
+  const sendSinglePulseLive = useMutation(api.heartbeats.sendSinglePulse);
   const reactWindowLive = useMutation(api.days.reactToLittleWindow);
   const widgetSnap = useQuery(
     api.us.getWidgetSnapshot,
@@ -78,17 +78,9 @@ export default function WidgetsSettingsScreen() {
   const mutedColor = darkCard ? "#C9A9BA" : "#8A6B7E";
   const partnerName = isLive ? live.partnerName : state.viewer === "saee" ? "Manthan" : "Saee";
 
-  const questionStatusText = hidePhotoNow
-    ? "App lock is on — open Us to reveal today's question"
-    : isLive
-      ? live.todayState?.isRevealed
-        ? "Both answers ready to read"
-        : live.todayState?.partnerStatus.answered
-          ? `${partnerName} answered · yours unlocks both`
-          : live.todayState?.question.prompt ?? "Waiting whenever you are"
-      : state.myAnswer
-        ? "Both answers ready to read"
-        : "A new question is waiting, whenever you are.";
+  const heartbeatWidgetText = hidePhotoNow
+    ? "App lock is on — open Us to feel heartbeats"
+    : `Touch and hold in Us to send ${partnerName} your pulse live`;
 
   const widgetHeight = widgetSize === "2x2" ? 168 : widgetSize === "4x2" ? 176 : 264;
   const widgetWidth = widgetSize === "2x2" ? 184 : "100%";
@@ -97,23 +89,26 @@ export default function WidgetsSettingsScreen() {
     heartbeatHaptic();
     playSoundCue("ping");
     if (isLive && live.spaceId) {
-      void sendPingLive({ spaceId: live.spaceId }).catch(() => {});
+      void sendSinglePulseLive({ spaceId: live.spaceId }).catch(() => {});
     } else {
       sendLocalPing();
     }
-    setPingNotice(`Thinking-of-you heartbeat sent to ${partnerName} ♡`);
+    setPingNotice(`Sent a Two Heartbeats pulse to ${partnerName} ♡`);
     setTimeout(() => setPingNotice(null), 2400);
   };
 
   const handleWidgetHeart = () => {
     heartbeatHaptic();
     playSoundCue("petal");
-    if (isLive && live.spaceId && partnerWin?._id) {
-      void reactWindowLive({ spaceId: live.spaceId, windowId: partnerWin._id }).catch(() => {});
+    if (isLive && live.spaceId) {
+      void sendSinglePulseLive({ spaceId: live.spaceId }).catch(() => {});
+      if (partnerWin?._id) {
+        void reactWindowLive({ spaceId: live.spaceId, windowId: partnerWin._id }).catch(() => {});
+      }
     } else {
       setLocalWindowLoved((v) => !v);
     }
-    setPingNotice(`Sent warmth to ${partnerName}'s Little Window ♡`);
+    setPingNotice(`Heartbeat pulse sent to ${partnerName} ♡`);
     setTimeout(() => setPingNotice(null), 2200);
   };
 
@@ -319,10 +314,10 @@ export default function WidgetsSettingsScreen() {
             }}
           >
             <Text style={{ color: colors.marigold }} className="text-[10.5px] font-semibold tracking-[1.4px]">
-              TODAY'S QUESTION · NO ANSWER LEAK
+              TWO HEARTBEATS · ONE RHYTHM
             </Text>
             <Text style={{ color: fgColor }} className="mt-1 font-display text-[17px]">
-              {questionStatusText}
+              {heartbeatWidgetText}
             </Text>
           </View>
         </Pressable>

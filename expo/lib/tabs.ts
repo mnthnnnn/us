@@ -10,10 +10,10 @@ export const tabs = [
   },
   {
     name: "days",
-    title: "Days",
-    sf: "sun.max" as SFSymbol,
-    sfActive: "sun.max.fill" as SFSymbol,
-    md: "light_mode" as AndroidSymbol,
+    title: "Heartbeats",
+    sf: "heart" as SFSymbol,
+    sfActive: "heart.fill" as SFSymbol,
+    md: "favorite" as AndroidSymbol,
   },
   {
     name: "chat",

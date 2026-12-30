@@ -1,5 +1,5 @@
 import { createAudioPlayer, type AudioPlayer } from "expo-audio";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
@@ -866,8 +866,10 @@ export default function OurDiaryScreen() {
       <PageTitle
         eyebrow={`${daysInfo.headline} · since 29 June 2026`}
         title="Our diary"
-        detail="Every photo, clip, letter, doodle, and quiet thought — together on warm paper."
+        detail="Every photo, clip, letter, heartbeat, and past question — together on warm paper."
       />
+
+      <DiaryHeartbeatAndQuestionsStrip />
 
       {/* Collapsible Search */}
       {searchOpen ? (
@@ -1598,5 +1600,119 @@ export default function OurDiaryScreen() {
         </View>
       </Modal>
     </PaperPage>
+  );
+}
+
+function DiaryHeartbeatAndQuestionsStrip() {
+  const router = useRouter();
+  const colors = useThemeColors();
+  const live = useLiveUs();
+  const { state } = useDemo();
+  const [questionsOpen, setQuestionsOpen] = useState(false);
+
+  const hbState = useQuery(
+    api.heartbeats.getState,
+    live.isLive && live.spaceId ? { spaceId: live.spaceId } : "skip",
+  );
+  const pastQuestions = usePaginatedQuery(
+    api.days.listHistory,
+    live.isLive && live.spaceId && questionsOpen ? { spaceId: live.spaceId } : "skip",
+    { initialNumItems: 30 },
+  );
+
+  const todayCount = live.isLive ? hbState?.todayCount ?? 0 : 0;
+
+  return (
+    <>
+      <View className="mb-4 flex-row flex-wrap items-center gap-2">
+        <GlassPill
+          onPress={() => {
+            tick();
+            router.push("/(tabs)/days");
+          }}
+          className="min-h-[38px] px-3.5 py-1.5"
+        >
+          <SymbolView {...symbolProps("heart.fill")} size={14} tintColor={colors.rose} />
+          <Text className="text-[12.5px] font-medium text-foreground">
+            {todayCount > 0 ? `${todayCount} heartbeats today` : "Two Heartbeats"}
+          </Text>
+        </GlassPill>
+
+        <GlassPill
+          onPress={() => {
+            tick();
+            setQuestionsOpen(true);
+          }}
+          className="min-h-[38px] px-3.5 py-1.5"
+        >
+          <SymbolView {...symbolProps("sparkles")} size={14} tintColor={colors.marigold} />
+          <Text className="text-[12.5px] font-medium text-foreground">Past Daily Questions</Text>
+        </GlassPill>
+      </View>
+
+      <Modal
+        visible={questionsOpen}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setQuestionsOpen(false)}
+      >
+        <PaperPage tone="warm">
+          <View className="mb-4 flex-row items-center justify-between">
+            <Text className="font-display text-[24px] text-foreground">Past daily questions</Text>
+            <GlassPill onPress={() => setQuestionsOpen(false)} className="h-10 px-4">
+              <Text className="text-[13.5px] font-semibold text-foreground">Close</Text>
+            </GlassPill>
+          </View>
+          <View className="gap-3 pb-10">
+            {live.isLive ? (
+              pastQuestions.results.length === 0 ? (
+                <GlassSheet className="p-5">
+                  <Text className="text-[14px] text-muted-foreground">
+                    No revealed question answers archived yet — every past answer stays safely here.
+                  </Text>
+                </GlassSheet>
+              ) : (
+                pastQuestions.results.map((q) => (
+                  <GlassSheet key={q.question._id} className="gap-2 p-4">
+                    <Text className="text-[11px] font-semibold tracking-[1.2px] text-muted-foreground">
+                      {q.question.dateKey} · {q.question.category.toUpperCase()}
+                    </Text>
+                    <Text className="font-display text-[18px] text-foreground">
+                      {q.question.prompt}
+                    </Text>
+                    {q.answers
+                      .filter((a) => Boolean(a.body))
+                      .map((a) => (
+                        <Text key={String(a.authorId)} className="text-[14px] leading-5 text-muted-foreground">
+                          • {a.body}
+                        </Text>
+                      ))}
+                  </GlassSheet>
+                ))
+              )
+            ) : (
+              state.pastDays.map((item) => (
+                <GlassSheet key={item.id} className="gap-2 p-4">
+                  <Text className="text-[11px] font-semibold tracking-[1.2px] text-muted-foreground">
+                    {item.dateLabel} · {item.category.toUpperCase()}
+                  </Text>
+                  <Text className="font-display text-[18px] text-foreground">{item.prompt}</Text>
+                  {item.saeeAnswer ? (
+                    <Text className="text-[14px] leading-5 text-muted-foreground">
+                      Saee: {item.saeeAnswer}
+                    </Text>
+                  ) : null}
+                  {item.manthanAnswer ? (
+                    <Text className="text-[14px] leading-5 text-muted-foreground">
+                      Manthan: {item.manthanAnswer}
+                    </Text>
+                  ) : null}
+                </GlassSheet>
+              ))
+            )}
+          </View>
+        </PaperPage>
+      </Modal>
+    </>
   );
 }

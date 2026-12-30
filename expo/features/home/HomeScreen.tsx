@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/LiquidGlass";
 import { NotificationPopover } from "@/components/ui/NotificationPopover";
 import { HomePinnedCard } from "@/components/home/HomePinnedCard";
+import { TwoHeartbeatsSection } from "@/components/heartbeats/TwoHeartbeatsSection";
 import {
   SurpriseWelcomeModal,
   type WelcomeSurprisePayload,
@@ -27,7 +28,6 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { computeDaysCounter } from "@/convex/lib/daysCounter";
 import { usePreviewPhotoUri } from "@/features/local-preview-media";
 import { ThinkingOfYouPing } from "@/features/motion-primitives";
-import { SAMPLE_TODAY_QUESTION } from "@/features/sample-data";
 import {
   EmptyInvitation,
   PairMark,
@@ -205,24 +205,6 @@ export function HomeScreen() {
       void clearMoodWeatherMutation({ spaceId: live.spaceId }).catch(() => {});
     }
   };
-
-  const partnerAnswered = isLive
-    ? Boolean(live.todayState?.partnerStatus.answered)
-    : isSaee
-      ? Boolean(state.myAnswer)
-      : Boolean(SAMPLE_TODAY_QUESTION.saeeAnswer);
-  const myAnswered = isLive
-    ? Boolean(live.todayState?.myAnswer && !live.todayState.myAnswer.skipped)
-    : isSaee
-      ? Boolean(SAMPLE_TODAY_QUESTION.saeeAnswer)
-      : Boolean(state.myAnswer);
-  const bothAnswered = isLive
-    ? Boolean(live.todayState?.isRevealed)
-    : partnerAnswered && myAnswered;
-
-  const activePrompt = isLive
-    ? live.todayState?.question.prompt ?? "Today’s question is getting ready..."
-    : SAMPLE_TODAY_QUESTION.prompt;
 
   const livePartnerWindow = isLive
     ? live.littleWindows?.find((w) => w.authorId !== live.userId) ?? null
@@ -409,17 +391,6 @@ export function HomeScreen() {
   const isQuietPaused = isLive
     ? live.spaceData?.space?.status === "paused"
     : state.quietPause;
-
-  let questionStatusCopy = "Both of you answer";
-  if (isLive ? live.todayState?.myAnswer?.skipped : state.iSkipped && !isSaee) {
-    questionStatusCopy = "Skipped gently";
-  } else if (bothAnswered) {
-    questionStatusCopy = "Both answered";
-  } else if (partnerAnswered && !myAnswered) {
-    questionStatusCopy = `${partnerName} answered`;
-  } else if (myAnswered && !partnerAnswered) {
-    questionStatusCopy = `Waiting for ${partnerName}`;
-  }
 
   const presencePulse = livePresence === "Available" || livePresence === "Up for a call";
 
@@ -764,127 +735,13 @@ export function HomeScreen() {
         />
       </Animated.View>
 
-      {/* 4. Compact Frosted QUESTION OF THE DAY Card + Deep Plum CTA */}
-      <Animated.View entering={enter(1)} style={{ marginBottom: 12 }}>
+      {/* 4. Two Heartbeats Card (Touch & Hold live pulse, Blush Ivory clean) */}
+      <Animated.View entering={enter(1)} style={{ marginBottom: 14 }}>
         <View style={{ position: "relative" }}>
           <View style={{ position: "absolute", right: -10, top: -18, zIndex: 10 }}>
             <BotanicalSprig variant="card" />
           </View>
-
-          <UsCard
-            hero
-            variant="accent"
-            style={{ paddingHorizontal: 16, paddingVertical: 14, borderRadius: 22 }}
-          >
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                marginBottom: 8,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <View
-                  style={{
-                    borderRadius: 999,
-                    paddingHorizontal: 10,
-                    paddingVertical: 4,
-                    backgroundColor: dark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.74)",
-                    borderWidth: 1,
-                    borderColor: dark ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.94)",
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 9,
-                      fontWeight: "600",
-                      letterSpacing: 1.3,
-                      color: colors.mutedForeground,
-                    }}
-                  >
-                    QUESTION OF THE DAY
-                  </Text>
-                </View>
-                <SymbolView {...symbolProps("sparkles")} size={11} tintColor={colors.marigold} />
-              </View>
-              <SymbolView {...symbolProps("heart")} size={14} tintColor={colors.mutedForeground} />
-            </View>
-
-            <Text
-              style={{
-                marginBottom: 12,
-                fontFamily: "Fraunces_400Regular",
-                fontSize: 18.5,
-                lineHeight: 24,
-                letterSpacing: -0.3,
-                color: colors.foreground,
-              }}
-            >
-              {activePrompt}
-            </Text>
-
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <View style={{ flexDirection: "row", alignItems: "center" }}>
-                  <GlassAvatarRing
-                    size={24}
-                    tintColor={partnerColor}
-                    imageSource={partnerAvatarSrc}
-                    fallbackInitial={partnerName.slice(0, 1)}
-                    active
-                  />
-                  <View style={{ marginLeft: -7 }}>
-                    <GlassAvatarRing
-                      size={24}
-                      tintColor={selfColor}
-                      imageSource={selfAvatarSrc}
-                      fallbackInitial={selfName.slice(0, 1)}
-                      active
-                    />
-                  </View>
-                </View>
-                <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 11.5, fontWeight: "500", color: colors.mutedForeground, flex: 1 }}
-                >
-                  {questionStatusCopy}
-                </Text>
-              </View>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  tick();
-                  router.push("/(tabs)/days");
-                }}
-                style={{
-                  minHeight: 34,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  overflow: "hidden",
-                  borderRadius: 999,
-                  paddingHorizontal: 14,
-                  shadowColor: "#3D1E3A",
-                  shadowOpacity: 0.22,
-                  shadowRadius: 10,
-                  shadowOffset: { width: 0, height: 4 },
-                }}
-              >
-                <LinearGradient
-                  colors={[...gradients.plumAction]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={StyleSheet.absoluteFill}
-                />
-                <Text style={{ fontSize: 12, fontWeight: "600", color: "#FFFFFF" }}>
-                  {bothAnswered ? "Open reveal" : "Answer together"}
-                </Text>
-                <SymbolView {...symbolProps("arrow.right")} size={11} tintColor="#FFFFFF" />
-              </Pressable>
-            </View>
-          </UsCard>
+          <TwoHeartbeatsSection variant="card" />
         </View>
       </Animated.View>
 

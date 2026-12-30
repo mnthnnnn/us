@@ -19,7 +19,8 @@ export interface UnifiedDiaryEntry {
     | "gratitude"
     | "little_window"
     | "pinned_chat"
-    | "pin";
+    | "pin"
+    | "heartbeat";
   title: string;
   caption: string;
   authorId: string;
@@ -68,6 +69,7 @@ export const listUnifiedDiary = query({
       windows,
       pinnedMsgs,
       homePins,
+      heartbeatMoments,
     ] = await Promise.all([
       ctx.db.query("diaryEntries").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(80),
       ctx.db.query("memories").withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(80),
@@ -79,6 +81,7 @@ export const listUnifiedDiary = query({
       ctx.db.query("littleWindows").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(20),
       ctx.db.query("messages").withIndex("by_space_pinned", (q) => q.eq("spaceId", args.spaceId).eq("pinned", true)).take(30),
       ctx.db.query("homePins").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(40),
+      ctx.db.query("heartbeatMoments").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(30),
     ]);
 
     const items: UnifiedDiaryEntry[] = [];
@@ -304,12 +307,31 @@ export const listUnifiedDiary = query({
       });
     }
 
+    for (const hb of heartbeatMoments) {
+      const sec = Math.max(1, Math.round(hb.durationMs / 1000));
+      items.push({
+        id: `hb-${hb._id}`,
+        sourceKind: "heartbeat",
+        title: hb.togetherMerge ? "Your hearts beat together" : "Two Heartbeats pulse",
+        caption: `${sec}s held · ${hb.togetherMerge ? "Held simultaneously" : "Sent live"}`,
+        authorId: hb.senderId,
+        dateIso: hb.dateIso,
+        monthKey: hb.dateIso.slice(0, 7),
+        createdAt: hb.createdAt,
+        sticker: "💗",
+        canEdit: false,
+        canDelete: false,
+        lovedByMe: hb.togetherMerge,
+        loveCount: hb.togetherMerge ? 1 : 0,
+      });
+    }
+
     const fk = args.filterKind ?? "all";
     const matchesFilter = (kind: UnifiedDiaryEntry["sourceKind"]) => {
       if (fk === "all") return true;
       if (fk === "photos") return kind === "memory" || kind === "clip" || kind === "little_window" || kind === "diary";
       if (fk === "letters") return kind === "letter" || kind === "pin" || kind === "pinned_chat";
-      if (fk === "moments") return kind === "plan" || kind === "goal" || kind === "gratitude" || kind === "doodle" || kind === "diary";
+      if (fk === "moments") return kind === "plan" || kind === "goal" || kind === "gratitude" || kind === "doodle" || kind === "diary" || kind === "heartbeat";
       return kind === fk;
     };
 
