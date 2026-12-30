@@ -7,25 +7,87 @@ export interface PreparedPhoto {
   width: number;
   height: number;
   bytes: number;
-  mimeType: "image/webp";
+  mimeType: "image/webp" | "image/jpeg";
+  extension: "webp" | "jpg";
   thumbUri: string;
   thumbWidth: number;
   thumbHeight: number;
   thumbBytes: number;
+  thumbMimeType: "image/webp" | "image/jpeg";
+  thumbExtension: "webp" | "jpg";
   blurPlaceholder: string;
 }
 
-async function measureUriBytes(uri: string): Promise<number> {
+async function measureUriBlob(uri: string): Promise<{ bytes: number; type: string }> {
   const res = await fetch(uri);
   const blob = await res.blob();
-  return blob.size;
+  return { bytes: blob.size, type: blob.type || "" };
+}
+
+async function encodeCompactFormat(
+  uri: string,
+  resizeAction: [{ resize: { width?: number; height?: number } }],
+  compress: number,
+): Promise<{
+  uri: string;
+  width: number;
+  height: number;
+  bytes: number;
+  mimeType: "image/webp" | "image/jpeg";
+  extension: "webp" | "jpg";
+}> {
+  const webpResult = await manipulateAsync(uri, resizeAction, {
+    compress,
+    format: SaveFormat.WEBP,
+  });
+  const webpMeta = await measureUriBlob(webpResult.uri);
+  // Safari/WebKit canvas sometimes ignores image/webp and outputs huge PNGs — detect and use JPEG instead.
+  const webpActuallyEncoded =
+    !webpMeta.type || webpMeta.type.includes("webp") || webpResult.uri.startsWith("data:image/webp");
+
+  if (webpActuallyEncoded && webpMeta.bytes <= MEDIA_CAPS.photo.targetMaxBytes) {
+    return {
+      uri: webpResult.uri,
+      width: webpResult.width,
+      height: webpResult.height,
+      bytes: webpMeta.bytes,
+      mimeType: "image/webp",
+      extension: "webp",
+    };
+  }
+
+  const jpegResult = await manipulateAsync(uri, resizeAction, {
+    compress,
+    format: SaveFormat.JPEG,
+  });
+  const jpegMeta = await measureUriBlob(jpegResult.uri);
+
+  if (webpActuallyEncoded && webpMeta.bytes <= jpegMeta.bytes) {
+    return {
+      uri: webpResult.uri,
+      width: webpResult.width,
+      height: webpResult.height,
+      bytes: webpMeta.bytes,
+      mimeType: "image/webp",
+      extension: "webp",
+    };
+  }
+
+  return {
+    uri: jpegResult.uri,
+    width: jpegResult.width,
+    height: jpegResult.height,
+    bytes: jpegMeta.bytes,
+    mimeType: "image/jpeg",
+    extension: "jpg",
+  };
 }
 
 /**
- * Compresses a photo on-device BEFORE uploading to Cloudflare R2:
- * - Max 2048px long edge, WebP format, target ~150-400 KB (unless `keepOriginalQuality` is enabled)
- * - Strips EXIF/GPS metadata automatically by re-encoding, while preserving orientation & colour
- * - Generates a ~400px WebP thumbnail (20-50 KB) + soft blur placeholder
+ * Super-compresses photos on-device BEFORE uploading to Cloudflare R2:
+ * - Default mode: multi-pass edge + quality scaling down to ~40-90 KB (<=1440px, hard micro cap <=120 KB)
+ * - Strips EXIF/GPS metadata automatically while preserving orientation & colour
+ * - Generates a compact ~320px thumbnail (<=22 KB) + soft blur placeholder
  */
 export async function compressPhotoForUpload(input: {
   uri: string;
@@ -33,55 +95,80 @@ export async function compressPhotoForUpload(input: {
   height?: number;
   keepOriginalQuality?: boolean;
 }): Promise<PreparedPhoto> {
-  const resizeAction =
-    input.width && input.height
-      ? [{ resize: computeResizeDimensions(input.width, input.height, MEDIA_CAPS.photo.maxLongEdgePx) }]
-      : [{ resize: { width: MEDIA_CAPS.photo.maxLongEdgePx } }];
+  if (input.keepOriginalQuality) {
+    const resizeAction: [{ resize: { width?: number; height?: number } }] =
+      input.width && input.height
+        ? [{ resize: computeResizeDimensions(input.width, input.height, MEDIA_CAPS.photo.keepOriginalMaxLongEdgePx) }]
+        : [{ resize: { width: MEDIA_CAPS.photo.keepOriginalMaxLongEdgePx } }];
+    const main = await encodeCompactFormat(input.uri, resizeAction, MEDIA_CAPS.photo.originalQuality);
+    const thumbResize: [{ resize: { width?: number; height?: number } }] = [
+      { resize: computeResizeDimensions(main.width, main.height, MEDIA_CAPS.photo.thumbLongEdgePx) },
+    ];
+    const thumb = await encodeCompactFormat(main.uri, thumbResize, MEDIA_CAPS.photo.thumbQuality);
+    return {
+      uri: main.uri,
+      width: main.width,
+      height: main.height,
+      bytes: main.bytes,
+      mimeType: main.mimeType,
+      extension: main.extension,
+      thumbUri: thumb.uri,
+      thumbWidth: thumb.width,
+      thumbHeight: thumb.height,
+      thumbBytes: thumb.bytes,
+      thumbMimeType: thumb.mimeType,
+      thumbExtension: thumb.extension,
+      blurPlaceholder: "L6PZfSi_.AyE_3t7t7R**0o#DgR4",
+    };
+  }
 
-  const qualities = input.keepOriginalQuality
-    ? [MEDIA_CAPS.photo.originalQuality]
-    : [...MEDIA_CAPS.photo.qualitySteps];
+  let best: Awaited<ReturnType<typeof encodeCompactFormat>> | null = null;
+  const edgeSteps = [...MEDIA_CAPS.photo.fallbackEdgeSteps];
+  const qualities = [...MEDIA_CAPS.photo.qualitySteps, MEDIA_CAPS.photo.qualityFloor];
 
-  let mainResult = await manipulateAsync(input.uri, resizeAction, {
-    compress: qualities[0],
-    format: SaveFormat.WEBP,
-  });
-  let mainBytes = await measureUriBytes(mainResult.uri);
+  outer: for (const edge of edgeSteps) {
+    const resizeAction: [{ resize: { width?: number; height?: number } }] =
+      input.width && input.height
+        ? [{ resize: computeResizeDimensions(input.width, input.height, edge) }]
+        : [{ resize: { width: edge } }];
 
-  if (!input.keepOriginalQuality) {
-    for (let i = 1; i < qualities.length && mainBytes > MEDIA_CAPS.photo.targetMaxBytes; i++) {
-      const candidate = await manipulateAsync(input.uri, resizeAction, {
-        compress: Math.max(MEDIA_CAPS.photo.qualityFloor, qualities[i]),
-        format: SaveFormat.WEBP,
-      });
-      const candidateBytes = await measureUriBytes(candidate.uri);
-      mainResult = candidate;
-      mainBytes = candidateBytes;
+    for (const q of qualities) {
+      const candidate = await encodeCompactFormat(input.uri, resizeAction, q);
+      if (!best || candidate.bytes < best.bytes) {
+        best = candidate;
+      }
+      if (candidate.bytes <= MEDIA_CAPS.photo.targetMaxBytes) {
+        best = candidate;
+        break outer;
+      }
+    }
+    if (best && best.bytes <= MEDIA_CAPS.photo.hardMicroMaxBytes) {
+      break;
     }
   }
 
-  const thumbResize = computeResizeDimensions(
-    mainResult.width,
-    mainResult.height,
-    MEDIA_CAPS.photo.thumbLongEdgePx,
-  );
-  const thumbResult = await manipulateAsync(
-    mainResult.uri,
-    [{ resize: thumbResize }],
-    { compress: MEDIA_CAPS.photo.thumbQuality, format: SaveFormat.WEBP },
-  );
-  const thumbBytes = await measureUriBytes(thumbResult.uri);
+  const finalMain = best!;
+  const thumbResize: [{ resize: { width?: number; height?: number } }] = [
+    { resize: computeResizeDimensions(finalMain.width, finalMain.height, MEDIA_CAPS.photo.thumbLongEdgePx) },
+  ];
+  let thumb = await encodeCompactFormat(finalMain.uri, thumbResize, MEDIA_CAPS.photo.thumbQuality);
+  if (thumb.bytes > MEDIA_CAPS.photo.thumbTargetMaxBytes) {
+    thumb = await encodeCompactFormat(finalMain.uri, thumbResize, 0.44);
+  }
 
   return {
-    uri: mainResult.uri,
-    width: mainResult.width,
-    height: mainResult.height,
-    bytes: mainBytes,
-    mimeType: "image/webp",
-    thumbUri: thumbResult.uri,
-    thumbWidth: thumbResult.width,
-    thumbHeight: thumbResult.height,
-    thumbBytes,
+    uri: finalMain.uri,
+    width: finalMain.width,
+    height: finalMain.height,
+    bytes: finalMain.bytes,
+    mimeType: finalMain.mimeType,
+    extension: finalMain.extension,
+    thumbUri: thumb.uri,
+    thumbWidth: thumb.width,
+    thumbHeight: thumb.height,
+    thumbBytes: thumb.bytes,
+    thumbMimeType: thumb.mimeType,
+    thumbExtension: thumb.extension,
     blurPlaceholder: "L6PZfSi_.AyE_3t7t7R**0o#DgR4",
   };
 }

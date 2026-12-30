@@ -329,43 +329,70 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     expect(signed.expiresAt).toBe(now.getTime() + 300_000);
   });
 
-  it("6. Compresses a typical multi-megabyte photo to <= 2048px WebP (~150-400 KB) + 400px thumbnail with EXIF stripped", async () => {
+  it("6. Super-compresses a multi-megabyte photo to micro-KB WebP (<= 95 KB) + <= 22 KB thumbnail with EXIF stripped", async () => {
     const samplePath = path.resolve(__dirname, "../assets/sample-memory.png");
     const rawBuffer = fs.readFileSync(samplePath);
     const rawMeta = await sharp(rawBuffer).metadata();
 
-    const targetMain = computeResizeDimensions(
-      rawMeta.width ?? 2048,
-      rawMeta.height ?? 2048,
-      MEDIA_CAPS.photo.maxLongEdgePx,
-    );
-
-    const compressedMain = await sharp(rawBuffer)
-      .rotate() // preserves orientation before stripping EXIF
-      .resize(targetMain.width, targetMain.height, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 78 })
-      .toBuffer();
+    let compressedMain = rawBuffer;
+    for (const edge of MEDIA_CAPS.photo.fallbackEdgeSteps) {
+      const targetMain = computeResizeDimensions(
+        rawMeta.width ?? edge,
+        rawMeta.height ?? edge,
+        edge,
+      );
+      for (const q of [68, 56, 46, 42]) {
+        compressedMain = await sharp(rawBuffer)
+          .rotate() // preserves orientation before stripping EXIF
+          .resize(targetMain.width, targetMain.height, { fit: "inside", withoutEnlargement: true })
+          .webp({ quality: q, effort: 5 })
+          .toBuffer();
+        if (compressedMain.byteLength <= MEDIA_CAPS.photo.targetMaxBytes) break;
+      }
+      if (compressedMain.byteLength <= MEDIA_CAPS.photo.targetMaxBytes) break;
+    }
 
     const mainMeta = await sharp(compressedMain).metadata();
     const targetThumb = computeResizeDimensions(
-      mainMeta.width ?? 400,
-      mainMeta.height ?? 400,
+      mainMeta.width ?? 320,
+      mainMeta.height ?? 320,
       MEDIA_CAPS.photo.thumbLongEdgePx,
     );
 
     const compressedThumb = await sharp(compressedMain)
       .resize(targetThumb.width, targetThumb.height, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 72 })
+      .webp({ quality: 58, effort: 5 })
       .toBuffer();
 
     const thumbMeta = await sharp(compressedThumb).metadata();
 
     expect(rawBuffer.byteLength).toBeGreaterThan(1_000_000);
-    expect(compressedMain.byteLength).toBeLessThan(450_000);
-    expect(Math.max(mainMeta.width ?? 0, mainMeta.height ?? 0)).toBeLessThanOrEqual(2048);
+    expect(compressedMain.byteLength).toBeLessThan(100_000);
+    expect(Math.max(mainMeta.width ?? 0, mainMeta.height ?? 0)).toBeLessThanOrEqual(1440);
     expect(mainMeta.exif).toBeUndefined();
-    expect(compressedThumb.byteLength).toBeLessThan(60_000);
-    expect(Math.max(thumbMeta.width ?? 0, thumbMeta.height ?? 0)).toBeLessThanOrEqual(400);
+    expect(compressedThumb.byteLength).toBeLessThan(25_000);
+    expect(Math.max(thumbMeta.width ?? 0, thumbMeta.height ?? 0)).toBeLessThanOrEqual(320);
+
+    // Server rejects bloated raw > 2 MB photos & > 12 MB clips before R2 storage is touched
+    expect(() =>
+      validateMediaUploadRequest({
+        category: "photo",
+        mimeType: "image/jpeg",
+        bytes: 3 * 1024 * 1024,
+        width: 1440,
+        height: 1440,
+      }),
+    ).toThrow(/exceeds allowed limit/);
+    expect(() =>
+      validateMediaUploadRequest({
+        category: "clip",
+        mimeType: "video/mp4",
+        bytes: 15 * 1024 * 1024,
+        width: 540,
+        height: 960,
+        durationSec: 20,
+      }),
+    ).toThrow(/exceeds allowed limit/);
   });
 
   it("7. Enforces 720p clip limits, voice limits, and cross-space object key isolation on every write", async () => {

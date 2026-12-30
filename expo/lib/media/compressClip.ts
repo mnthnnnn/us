@@ -38,7 +38,7 @@ interface DomCanvas {
   width: number;
   height: number;
   getContext: (kind: "2d") => { drawImage: (src: unknown, x: number, y: number, w: number, h: number) => void } | null;
-  toDataURL: (mime: string) => string;
+  toDataURL: (mime: string, quality?: number) => string;
   captureStream?: (fps?: number) => unknown;
 }
 
@@ -120,12 +120,17 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
     Math.min(MEDIA_CAPS.clip.maxDurationSec, Math.round(video.duration || input.durationSec || 5)),
   );
   const shortEdge = Math.min(srcW, srcH);
+  const originalBytes = await measureUriBytes(input.uri);
+  const alreadyCompact =
+    shortEdge <= MEDIA_CAPS.clip.maxHeightPx && originalBytes <= MEDIA_CAPS.clip.compactKeepMb;
+
+  const capShortEdge = alreadyCompact ? MEDIA_CAPS.clip.maxHeightPx : MEDIA_CAPS.clip.webTargetShortEdgePx;
   const targetDims =
-    shortEdge > MEDIA_CAPS.clip.maxHeightPx
+    shortEdge > capShortEdge
       ? computeResizeDimensions(
           srcW,
           srcH,
-          Math.round((Math.max(srcW, srcH) * MEDIA_CAPS.clip.maxHeightPx) / shortEdge),
+          Math.round((Math.max(srcW, srcH) * capShortEdge) / shortEdge),
         )
       : { width: srcW, height: srcH };
 
@@ -143,29 +148,34 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
   });
 
   const posterCanvas = g.document.createElement("canvas") as DomCanvas;
-  const posterDims = computeResizeDimensions(targetDims.width, targetDims.height, 400);
+  const posterDims = computeResizeDimensions(targetDims.width, targetDims.height, 320);
   posterCanvas.width = posterDims.width;
   posterCanvas.height = posterDims.height;
   const pCtx = posterCanvas.getContext("2d");
   pCtx?.drawImage(video, 0, 0, posterDims.width, posterDims.height);
-  const posterDataUrl = posterCanvas.toDataURL("image/png");
+  const posterDataUrl = posterCanvas.toDataURL("image/jpeg", 0.72);
   const posterWebp = await manipulateAsync(posterDataUrl, [], {
     compress: MEDIA_CAPS.photo.thumbQuality,
     format: SaveFormat.WEBP,
   });
   const posterBytes = await measureUriBytes(posterWebp.uri);
 
-  const originalBytes = await measureUriBytes(input.uri);
-  const singleDigitMbCap = 9.5 * 1024 * 1024;
-  const alreadyCompact =
-    shortEdge <= MEDIA_CAPS.clip.maxHeightPx && originalBytes <= singleDigitMbCap;
-
   if (!alreadyCompact && g.MediaRecorder && g.Blob) {
     const canvas = g.document.createElement("canvas") as DomCanvas;
     canvas.width = targetDims.width;
     canvas.height = targetDims.height;
     const ctx = canvas.getContext("2d");
-    const canvasStream = canvas.captureStream?.(30);
+    const canvasStream = canvas.captureStream?.(24) as { getVideoTracks?: () => unknown[]; addTrack?: (t: unknown) => void } | undefined;
+    // Preserve original audio track alongside scaled canvas frames when the browser supports captureStream.
+    try {
+      const srcStream = (video as unknown as { captureStream?: () => { getAudioTracks?: () => unknown[] } }).captureStream?.();
+      const audioTrack = srcStream?.getAudioTracks?.()[0];
+      if (audioTrack && canvasStream?.addTrack) {
+        canvasStream.addTrack(audioTrack);
+      }
+    } catch {
+      // Silent video fallback if audio capture is restricted by browser origin policy.
+    }
     const mime =
       g.MediaRecorder.isTypeSupported?.("video/mp4")
         ? "video/mp4"
@@ -177,7 +187,7 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
       const chunks: unknown[] = [];
       const recorder = new g.MediaRecorder(canvasStream, {
         mimeType: mime,
-        videoBitsPerSecond: 2_000_000,
+        videoBitsPerSecond: MEDIA_CAPS.clip.maxBitrateBps,
         audioBitsPerSecond: MEDIA_CAPS.clip.audioBitrateBps,
       });
       recorder.ondataavailable = (ev) => {

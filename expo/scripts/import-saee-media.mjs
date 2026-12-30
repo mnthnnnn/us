@@ -110,23 +110,25 @@ async function compressPhotoAsset(inputPath, outPhotoPath, outThumbPath) {
   const stat = await fs.promises.stat(inputPath);
   const capturedAt = exifDate ?? stat.mtimeMs;
 
-  // Auto-rotate per EXIF orientation, strip ALL EXIF/GPS (no withMetadata()), cap 2048px
-  let quality = 82;
+  // Auto-rotate per EXIF orientation, strip ALL EXIF/GPS (no withMetadata()), super-compress to <= 95 KB
+  let quality = 68;
   let photoBuf;
-  for (const q of [82, 74, 66, 58]) {
-    quality = q;
-    photoBuf = await sharp(inputBuffer)
-      .rotate()
-      .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
-      .webp({ quality: q, effort: 4 })
-      .toBuffer();
-    if (photoBuf.length <= 390 * 1024 || q === 58) break;
+  outer: for (const edge of [1440, 1120, 880]) {
+    for (const q of [68, 56, 46, 40]) {
+      quality = q;
+      photoBuf = await sharp(inputBuffer)
+        .rotate()
+        .resize({ width: edge, height: edge, fit: "inside", withoutEnlargement: true })
+        .webp({ quality: q, effort: 5 })
+        .toBuffer();
+      if (photoBuf.length <= 95 * 1024) break outer;
+    }
   }
 
   const meta = await sharp(photoBuf).metadata();
   const thumbBuf = await sharp(photoBuf)
-    .resize({ width: 400, height: 400, fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 72, effort: 4 })
+    .resize({ width: 320, height: 320, fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 58, effort: 5 })
     .toBuffer();
 
   const tinyBuf = await sharp(photoBuf)
@@ -172,25 +174,25 @@ async function transcodeClipAsset(inputPath, outClipPath, outPosterPath) {
       "-map_metadata",
       "-1",
       "-vf",
-      "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+      "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
       "-c:v",
       "libx264",
       "-preset",
       "medium",
       "-b:v",
-      "1800k",
+      "850k",
       "-maxrate",
-      "2400k",
+      "1200k",
       "-bufsize",
-      "3600k",
+      "1800k",
       "-pix_fmt",
       "yuv420p",
       "-c:a",
       "aac",
       "-b:a",
-      "96k",
+      "48k",
       "-ac",
-      "2",
+      "1",
       "-movflags",
       "+faststart",
       outClipPath,
@@ -433,22 +435,30 @@ async function main() {
     const convexUrl = args["convex-url"] || process.env.EXPO_PUBLIC_CONVEX_URL;
     const email = args.email || process.env.US_IMPORT_EMAIL;
     const password = args.password || process.env.US_IMPORT_PASSWORD;
-    const spaceId = args["space-id"] || process.env.US_IMPORT_SPACE_ID;
-    if (!convexUrl || !email || !password || !spaceId) {
+    let spaceId = args["space-id"] || process.env.US_IMPORT_SPACE_ID;
+    if (!convexUrl || !email || !password) {
       throw new Error(
-        "For --upload-live set EXPO_PUBLIC_CONVEX_URL, US_IMPORT_EMAIL, US_IMPORT_PASSWORD, and US_IMPORT_SPACE_ID (or pass --convex-url --email --password --space-id).",
+        "For --upload-live set EXPO_PUBLIC_CONVEX_URL, US_IMPORT_EMAIL, and US_IMPORT_PASSWORD (or pass --convex-url --email --password).",
       );
     }
 
     const { ConvexHttpClient } = await import("convex/browser");
     const { api } = await import("../convex/_generated/api.js");
     const client = new ConvexHttpClient(convexUrl);
-    const signIn = await client.action(api.auth.signIn, {
-      provider: "password",
-      params: { email, password, flow: "signIn" },
+    const signIn = await client.mutation(api.auth.signInWithUsernamePassword, {
+      username: email.trim().toLowerCase(),
+      password,
     });
-    if (!signIn?.tokens?.token) throw new Error("Could not authenticate with Convex Auth.");
-    client.setAuth(signIn.tokens.token);
+    if (signIn?.status !== "complete" || !signIn?.tokens?.accessToken) {
+      throw new Error("Could not authenticate with Convex Auth.");
+    }
+    client.setAuth(signIn.tokens.accessToken);
+
+    if (!spaceId) {
+      const mySpace = await client.query(api.spaces.getMySpace, {});
+      spaceId = mySpace?.space?._id;
+      if (!spaceId) throw new Error("No active space found for this account.");
+    }
 
     const collectionIds = new Map();
     const existingCols = await client.query(api.memories.listCollections, { spaceId });
@@ -456,73 +466,115 @@ async function main() {
 
     async function ensureCollection(title) {
       if (collectionIds.has(title)) return collectionIds.get(title);
-      const id = await client.mutation(api.memories.createCollection, { spaceId, title });
-      collectionIds.set(title, id);
-      return id;
+      const res = await client.mutation(api.memories.createCollection, {
+        spaceId,
+        title,
+        kind: "everyday",
+      });
+      collectionIds.set(title, res.id);
+      return res.id;
     }
 
     console.log(`Uploading ${manifest.photos.length} photos and ${manifest.clips.length} clips to private R2 + Convex...`);
+    let firstPhotoKeys = null;
     for (const p of manifest.photos) {
       const photoBuf = await fs.promises.readFile(path.join(LOCAL_ASSETS_DIR, p.photoRel));
       const thumbBuf = await fs.promises.readFile(path.join(LOCAL_ASSETS_DIR, p.thumbRel));
-      const req = await client.action(api.media.requestUploadUrl, {
-        spaceId,
-        kind: "memory_photo",
-        mimeType: "image/webp",
-        bytes: photoBuf.length,
-        thumbBytes: thumbBuf.length,
-        width: p.width,
-        height: p.height,
-      });
-      await uploadFileToSignedUrl(req.uploadUrl, photoBuf, "image/webp");
-      if (req.thumbUploadUrl) await uploadFileToSignedUrl(req.thumbUploadUrl, thumbBuf, "image/webp");
-      await client.mutation(api.media.completeUpload, { spaceId, r2Key: req.objectKey });
+      const [photoReq, thumbReq] = await Promise.all([
+        client.action(api.media.requestUploadUrl, {
+          spaceId,
+          category: "photo",
+          mimeType: "image/webp",
+          bytes: photoBuf.length,
+          width: p.width,
+          height: p.height,
+          extension: "webp",
+        }),
+        client.action(api.media.requestUploadUrl, {
+          spaceId,
+          category: "thumb",
+          mimeType: "image/webp",
+          bytes: thumbBuf.length,
+          width: 320,
+          height: 320,
+          extension: "webp",
+        }),
+      ]);
+      await uploadFileToSignedUrl(photoReq.uploadUrl, photoBuf, "image/webp");
+      await uploadFileToSignedUrl(thumbReq.uploadUrl, thumbBuf, "image/webp");
+
+      if (!firstPhotoKeys) {
+        firstPhotoKeys = { r2Key: photoReq.objectKey, thumbR2Key: thumbReq.objectKey, blurhash: p.blurDataUrl, bytes: photoBuf.length };
+      }
 
       const colId = await ensureCollection(p.collection);
-      const d = new Date(p.capturedAt);
-      const dateStr = d.toISOString().slice(0, 10);
       await client.mutation(api.memories.addMemory, {
         spaceId,
         kind: "photo",
         title: p.title,
         caption: p.caption,
-        r2Key: req.objectKey,
-        thumbR2Key: req.thumbObjectKey,
+        r2Key: photoReq.objectKey,
+        thumbR2Key: thumbReq.objectKey,
         blurhash: p.blurDataUrl,
         mimeType: "image/webp",
         bytes: photoBuf.length,
-        width: p.width,
-        height: p.height,
+        takenAt: p.capturedAt,
         collectionId: colId,
         tags: ["us", p.collection.toLowerCase()],
-        memoryDate: dateStr,
-        monthDayKey: dateStr.slice(5, 10),
       });
       process.stdout.write("+");
+    }
+
+    if (firstPhotoKeys) {
+      await client.mutation(api.days.postLittleWindow, {
+        spaceId,
+        kind: "photo",
+        caption: "Our little window ♡",
+        r2Key: firstPhotoKeys.r2Key,
+        thumbR2Key: firstPhotoKeys.thumbR2Key,
+        blurhash: firstPhotoKeys.blurhash,
+        mimeType: "image/webp",
+        bytes: firstPhotoKeys.bytes,
+      });
+      await client.mutation(api.spaces.updateProfile, {
+        spaceId,
+        avatarR2Key: firstPhotoKeys.thumbR2Key,
+      });
     }
 
     for (const c of manifest.clips) {
       const clipBuf = await fs.promises.readFile(path.join(LOCAL_ASSETS_DIR, c.clipRel));
       const posterBuf = await fs.promises.readFile(path.join(LOCAL_ASSETS_DIR, c.posterRel));
-      const req = await client.action(api.media.requestUploadUrl, {
-        spaceId,
-        kind: "clip",
-        mimeType: "video/mp4",
-        bytes: clipBuf.length,
-        thumbBytes: posterBuf.length,
-        width: c.width,
-        height: c.height,
-        durationSec: c.durationSec,
-      });
-      await uploadFileToSignedUrl(req.uploadUrl, clipBuf, "video/mp4");
-      if (req.thumbUploadUrl) await uploadFileToSignedUrl(req.thumbUploadUrl, posterBuf, "image/webp");
-      await client.mutation(api.media.completeUpload, { spaceId, r2Key: req.objectKey });
+      const [clipReq, posterReq] = await Promise.all([
+        client.action(api.media.requestUploadUrl, {
+          spaceId,
+          category: "clip",
+          mimeType: "video/mp4",
+          bytes: clipBuf.length,
+          width: c.width,
+          height: c.height,
+          durationSec: c.durationSec,
+          extension: "mp4",
+        }),
+        client.action(api.media.requestUploadUrl, {
+          spaceId,
+          category: "thumb",
+          mimeType: "image/webp",
+          bytes: posterBuf.length,
+          width: 400,
+          height: 400,
+          extension: "webp",
+        }),
+      ]);
+      await uploadFileToSignedUrl(clipReq.uploadUrl, clipBuf, "video/mp4");
+      await uploadFileToSignedUrl(posterReq.uploadUrl, posterBuf, "image/webp");
 
       await client.mutation(api.memories.addClip, {
         spaceId,
         caption: c.caption,
-        r2Key: req.objectKey,
-        posterR2Key: req.thumbObjectKey,
+        r2Key: clipReq.objectKey,
+        posterR2Key: posterReq.objectKey,
+        blurhash: c.blurDataUrl,
         mimeType: "video/mp4",
         bytes: clipBuf.length,
         durationSec: c.durationSec,

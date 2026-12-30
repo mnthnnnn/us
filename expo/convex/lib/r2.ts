@@ -9,11 +9,11 @@ import { encodeUtf8, getWebCrypto } from "./webcrypto";
  */
 
 export const MEDIA_LIMITS = {
-  photo: { maxBytes: 10 * 1024 * 1024, maxEdgePx: 2048, allowedMime: ["image/webp", "image/jpeg", "image/png"] },
-  thumb: { maxBytes: 512 * 1024, maxEdgePx: 480, allowedMime: ["image/webp", "image/jpeg"] },
-  clip: { maxBytes: 100 * 1024 * 1024, maxShortEdgePx: 720, maxLongEdgePx: 1280, maxDurationSec: 120, allowedMime: ["video/mp4", "video/quicktime", "video/webm"] },
-  voice: { maxBytes: 10 * 1024 * 1024, maxDurationSec: 300, allowedMime: ["audio/mp4", "audio/aac", "audio/ogg", "audio/webm", "audio/mpeg", "audio/x-m4a"] },
-  file: { maxBytes: 25 * 1024 * 1024, allowedMime: ["application/pdf", "text/plain", "image/webp", "image/jpeg", "image/png", "application/zip"] },
+  photo: { maxBytes: 2 * 1024 * 1024, maxEdgePx: 2048, allowedMime: ["image/webp", "image/jpeg", "image/png"] },
+  thumb: { maxBytes: 128 * 1024, maxEdgePx: 480, allowedMime: ["image/webp", "image/jpeg"] },
+  clip: { maxBytes: 12 * 1024 * 1024, maxShortEdgePx: 720, maxLongEdgePx: 1280, maxDurationSec: 120, allowedMime: ["video/mp4", "video/quicktime", "video/webm"] },
+  voice: { maxBytes: 3 * 1024 * 1024, maxDurationSec: 300, allowedMime: ["audio/mp4", "audio/aac", "audio/ogg", "audio/webm", "audio/mpeg", "audio/x-m4a"] },
+  file: { maxBytes: 10 * 1024 * 1024, allowedMime: ["application/pdf", "text/plain", "image/webp", "image/jpeg", "image/png", "application/zip"] },
 } as const;
 
 export type MediaCategory = keyof typeof MEDIA_LIMITS;

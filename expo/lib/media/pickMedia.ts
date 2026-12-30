@@ -54,8 +54,8 @@ export async function pickAndCompressClip(): Promise<PreparedClip | null> {
     mediaTypes: ["videos"],
     allowsEditing: true,
     videoMaxDuration: MEDIA_CAPS.clip.maxDurationSec,
-    videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
-    videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
+    videoQuality: ImagePicker.UIImagePickerControllerQualityType.Low,
+    videoExportPreset: ImagePicker.VideoExportPreset.H264_960x540,
   });
   if (result.canceled || !result.assets?.[0]) return null;
   const asset = result.assets[0];

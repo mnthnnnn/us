@@ -42,11 +42,11 @@ export function useR2UploadClient(spaceId: Id<"spaces"> | undefined) {
           category: "thumb",
           title: `${title} (thumb)`,
           localUri: photo.thumbUri,
-          mimeType: "image/webp",
+          mimeType: photo.thumbMimeType,
           bytes: photo.thumbBytes,
           width: photo.thumbWidth,
           height: photo.thumbHeight,
-          extension: "webp",
+          extension: photo.thumbExtension,
         },
         (p) => onProgress?.(p * 0.25),
       );
@@ -63,7 +63,7 @@ export function useR2UploadClient(spaceId: Id<"spaces"> | undefined) {
           bytes: photo.bytes,
           width: photo.width,
           height: photo.height,
-          extension: "webp",
+          extension: photo.extension,
         },
         (p) => onProgress?.(0.25 + p * 0.75),
       );

@@ -1,34 +1,40 @@
 /**
  * Media compression & upload limits shared between on-device preparation and Convex/R2 validation.
- * Nothing raw ever goes to Cloudflare R2 unless the user explicitly turns on "Keep original quality".
+ * Default mode uses super-compact micro-KB compression so 10 GB R2 holds tens of thousands of moments.
  */
 export const MEDIA_CAPS = {
   photo: {
-    maxLongEdgePx: 2048,
-    thumbLongEdgePx: 400,
-    targetMinBytes: 150 * 1024,
-    targetMaxBytes: 400 * 1024,
-    qualitySteps: [0.82, 0.72, 0.62],
-    qualityFloor: 0.58,
-    originalQuality: 0.94,
-    thumbQuality: 0.72,
-    maxUploadBytes: 10 * 1024 * 1024,
+    maxLongEdgePx: 1440,
+    keepOriginalMaxLongEdgePx: 2048,
+    fallbackEdgeSteps: [1440, 1120, 880],
+    thumbLongEdgePx: 320,
+    targetMinBytes: 25 * 1024,
+    targetMaxBytes: 90 * 1024,
+    hardMicroMaxBytes: 120 * 1024,
+    thumbTargetMaxBytes: 22 * 1024,
+    qualitySteps: [0.68, 0.56, 0.46],
+    qualityFloor: 0.42,
+    originalQuality: 0.88,
+    thumbQuality: 0.58,
+    maxUploadBytes: 2 * 1024 * 1024,
   },
   clip: {
     maxHeightPx: 720,
-    maxBitrateBps: 2_500_000,
-    audioBitrateBps: 96_000,
+    webTargetShortEdgePx: 540,
+    maxBitrateBps: 900_000,
+    audioBitrateBps: 48_000,
+    compactKeepMb: 3.5 * 1024 * 1024,
     maxDurationSec: 120,
-    maxUploadBytes: 100 * 1024 * 1024,
+    maxUploadBytes: 12 * 1024 * 1024,
   },
   voice: {
-    bitrateBps: 28_000,
+    bitrateBps: 24_000,
     channels: 1,
     maxDurationSec: 300,
-    maxUploadBytes: 10 * 1024 * 1024,
+    maxUploadBytes: 3 * 1024 * 1024,
   },
   file: {
-    maxUploadBytes: 25 * 1024 * 1024,
+    maxUploadBytes: 10 * 1024 * 1024,
   },
 } as const;
 
