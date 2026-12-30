@@ -17,6 +17,7 @@ import { usePreviewPhotoUri } from "@/features/local-preview-media";
 import { QuietAction } from "@/features/shared";
 import {
   createPeerSession,
+  enableCameraOnPeer,
   isWebRtcAvailable,
   switchCameraFacing,
   type RtcStreamHandle,
@@ -29,7 +30,6 @@ import { useLiveUs } from "@/lib/useLiveUs";
 
 function WebMediaView({
   stream,
-  muted,
   mirrored,
   style,
 }: {
@@ -42,11 +42,12 @@ function WebMediaView({
     (node: unknown) => {
       if (!node || !stream) return;
       const el = node as { srcObject?: unknown; muted?: boolean; play?: () => Promise<void> };
-      el.srcObject = stream;
-      if (muted !== undefined) el.muted = muted;
+      if (el.srcObject !== stream) el.srcObject = stream;
+      // Remote audio plays strictly through WebAudioSink so audio never doubles or gets throttled.
+      el.muted = true;
       void el.play?.().catch(() => {});
     },
-    [muted, stream],
+    [stream],
   );
 
   if (Platform.OS !== "web" || !stream) return null;
@@ -54,12 +55,53 @@ function WebMediaView({
     ref: attachRef,
     autoPlay: true,
     playsInline: true,
-    muted: Boolean(muted),
+    muted: true,
     style: {
       objectFit: "cover",
       transform: mirrored ? "scaleX(-1)" : undefined,
       ...style,
     },
+  });
+}
+
+function WebAudioSink({
+  stream,
+  speaker,
+  onAudioEl,
+  onBlockedChange,
+}: {
+  stream: RtcStreamHandle | null;
+  speaker: boolean;
+  onAudioEl: (el: { play?: () => Promise<void>; muted?: boolean; volume?: number } | null) => void;
+  onBlockedChange: (blocked: boolean) => void;
+}) {
+  const attachRef = useCallback(
+    (node: unknown) => {
+      const el = node as {
+        srcObject?: unknown;
+        muted?: boolean;
+        volume?: number;
+        play?: () => Promise<void>;
+      } | null;
+      onAudioEl(el);
+      if (!el || !stream) return;
+      if (el.srcObject !== stream) el.srcObject = stream;
+      el.muted = false;
+      el.volume = speaker ? 1 : 0.72;
+      void el
+        .play?.()
+        .then(() => onBlockedChange(false))
+        .catch(() => onBlockedChange(true));
+    },
+    [onAudioEl, onBlockedChange, speaker, stream],
+  );
+
+  if (Platform.OS !== "web" || !stream) return null;
+  return createElement("audio", {
+    ref: attachRef,
+    autoPlay: true,
+    playsInline: true,
+    style: { position: "absolute", width: 0, height: 0, opacity: 0, pointerEvents: "none" },
   });
 }
 
@@ -97,15 +139,20 @@ export default function ActiveCallScreen() {
   const [backgroundPaused, setBackgroundPaused] = useState(false);
   const [hasTurnRelay, setHasTurnRelay] = useState(false);
   const [rtcNote, setRtcNote] = useState<string | null>(null);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [pcReadySeq, setPcReadySeq] = useState(0);
+  const [peerConnected, setPeerConnected] = useState(false);
   const [localStream, setLocalStream] = useState<RtcStreamHandle | null>(null);
   const [remoteStream, setRemoteStream] = useState<RtcStreamHandle | null>(null);
 
   const pcRef = useRef<Awaited<ReturnType<typeof createPeerSession>>["pc"] | null>(null);
   const localStreamRef = useRef<RtcStreamHandle | null>(null);
+  const remoteAudioElRef = useRef<{ play?: () => Promise<void>; muted?: boolean; volume?: number } | null>(null);
   const addedIceRef = useRef<Set<string>>(new Set());
   const offeredRef = useRef(false);
-  const answeredRef = useRef(false);
-  const remoteDescSetRef = useRef(false);
+  const lastProcessedOfferRef = useRef<string | null>(null);
+  const lastProcessedAnswerRef = useRef<string | null>(null);
+  const pendingIceRef = useRef<unknown[]>([]);
 
   useEffect(() => {
     const id = setInterval(() => setSeconds((s) => s + 1), 1000);
@@ -143,8 +190,9 @@ export default function ActiveCallScreen() {
           },
           onConnectionState: (connState) => {
             if (cancelled) return;
-            if (connState === "connected") {
+            if (connState === "connected" || connState === "completed") {
               setReconnecting(false);
+              setPeerConnected(true);
               void updateCallState({
                 spaceId: live.spaceId!,
                 callId: typedCallId,
@@ -160,6 +208,7 @@ export default function ActiveCallScreen() {
                   .then((offer) => pcRef.current?.setLocalDescription(offer).then(() => offer))
                   .then((offer) => {
                     if (offer) {
+                      lastProcessedAnswerRef.current = null;
                       return sendSignal({
                         spaceId: live.spaceId!,
                         callId: typedCallId,
@@ -180,23 +229,31 @@ export default function ActiveCallScreen() {
           return;
         }
 
+        if (session.cameraUnavailableReason) {
+          setCameraOn(false);
+          setRtcNote("Camera unavailable right now — connected with voice. Tap Camera to retry.");
+        }
+
         pcRef.current = session.pc;
         localStreamRef.current = session.localStream;
         setLocalStream(session.localStream);
+        setPcReadySeq((n) => n + 1);
 
         if (role === "caller" && !offeredRef.current) {
           offeredRef.current = true;
           const offer = await session.pc.createOffer();
           await session.pc.setLocalDescription(offer);
+          const serializedOffer = JSON.stringify(offer);
+          lastProcessedOfferRef.current = serializedOffer;
           await sendSignal({
             spaceId: live.spaceId!,
             callId: typedCallId,
-            offerSdp: JSON.stringify(offer),
+            offerSdp: serializedOffer,
           });
         }
       } catch (e) {
         if (!cancelled) {
-          setRtcNote(e instanceof Error ? e.message : "Could not start media stream.");
+          setRtcNote(e instanceof Error ? e.message : "Allow microphone & camera access to hear each other.");
         }
       }
     })();
@@ -215,51 +272,72 @@ export default function ActiveCallScreen() {
     if (!pc || !liveCall || !live.spaceId || !callId) return;
 
     const handleSignals = async () => {
-      if ((pc as { signalingState?: string }).signalingState === "closed") return;
-      if (role === "callee" && liveCall.offerSdp && !answeredRef.current) {
+      if (pc.signalingState === "closed") return;
+
+      // Apply incoming remote offer (initial offer for callee OR mid-call camera renegotiation from partner)
+      if (
+        liveCall.offerSdp &&
+        liveCall.offerSdp !== lastProcessedOfferRef.current &&
+        liveCall.offerSdp !== JSON.stringify(pc.localDescription)
+      ) {
         try {
           const offer = JSON.parse(liveCall.offerSdp) as { type: string; sdp: string };
-          answeredRef.current = true;
+          lastProcessedOfferRef.current = liveCall.offerSdp;
           await pc.setRemoteDescription(offer);
-          remoteDescSetRef.current = true;
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
+          const serializedAnswer = JSON.stringify(answer);
+          lastProcessedAnswerRef.current = serializedAnswer;
           await sendSignal({
             spaceId: live.spaceId!,
             callId: callId as Id<"calls">,
-            answerSdp: JSON.stringify(answer),
+            answerSdp: serializedAnswer,
           });
         } catch {
-          answeredRef.current = false;
+          lastProcessedOfferRef.current = null;
         }
-      } else if (role === "caller" && liveCall.answerSdp && !remoteDescSetRef.current) {
+      }
+
+      // Apply incoming remote answer (for whichever side sent the latest offer)
+      if (
+        liveCall.answerSdp &&
+        liveCall.answerSdp !== lastProcessedAnswerRef.current &&
+        liveCall.answerSdp !== JSON.stringify(pc.localDescription) &&
+        pc.signalingState === "have-local-offer"
+      ) {
         try {
           const answer = JSON.parse(liveCall.answerSdp) as { type: string; sdp: string };
+          lastProcessedAnswerRef.current = liveCall.answerSdp;
           await pc.setRemoteDescription(answer);
-          remoteDescSetRef.current = true;
         } catch {
           // Ignore transient partial SDP packets safely
         }
       }
 
-      // Immediately drain any ICE candidates that arrived before or alongside remoteDescription.
-      if (remoteDescSetRef.current && liveCall.iceCandidates) {
+      // Collect new partner ICE candidates and apply immediately once remoteDescription is set
+      if (liveCall.iceCandidates) {
         for (const item of liveCall.iceCandidates) {
           if (item.fromUserId === live.userId) continue;
           if (addedIceRef.current.has(item.candidate)) continue;
           addedIceRef.current.add(item.candidate);
           try {
-            const cand = JSON.parse(item.candidate);
-            await pc.addIceCandidate(cand).catch(() => {});
+            pendingIceRef.current.push(JSON.parse(item.candidate));
           } catch {
-            // Skip malformed ICE packet without interrupting call setup
+            // Skip malformed ICE packet
           }
+        }
+      }
+
+      if (pc.remoteDescription && pendingIceRef.current.length > 0) {
+        const toFlush = pendingIceRef.current.splice(0, pendingIceRef.current.length);
+        for (const cand of toFlush) {
+          await pc.addIceCandidate(cand).catch(() => {});
         }
       }
     };
 
     void handleSignals().catch(() => {});
-  }, [callId, live.spaceId, live.userId, liveCall, role, sendSignal]);
+  }, [callId, live.spaceId, live.userId, liveCall, pcReadySeq, sendSignal]);
 
   useEffect(() => {
     if (!isLive || !liveCall) return;
@@ -314,6 +392,68 @@ export default function ActiveCallScreen() {
   const ss = String(seconds % 60).padStart(2, "0");
   const durationLabel = `${mm}m ${ss}s`;
 
+  const remoteHasVideo = (remoteStream?.getVideoTracks() ?? []).some((t) => t.readyState !== "ended");
+  const showVideoStage = cameraOn || remoteHasVideo;
+
+  const handleToggleCamera = async () => {
+    tick();
+    const next = !cameraOn;
+    if (!next) {
+      setCameraOn(false);
+      return;
+    }
+
+    const existingTracks = localStreamRef.current?.getVideoTracks() ?? [];
+    if (existingTracks.length > 0 || !isLive || !pcRef.current || !live.spaceId || !callId) {
+      setCameraOn(true);
+      setRtcNote(null);
+      return;
+    }
+
+    try {
+      const res = await enableCameraOnPeer(
+        pcRef.current,
+        localStreamRef.current,
+        frontCamera ? "user" : "environment",
+      );
+      localStreamRef.current = res.stream;
+      setLocalStream(res.stream);
+      setCameraOn(true);
+      setRtcNote(null);
+      if (res.needsRenegotiation && pcRef.current.signalingState === "stable") {
+        const offer = await pcRef.current.createOffer();
+        await pcRef.current.setLocalDescription(offer);
+        const serializedOffer = JSON.stringify(offer);
+        lastProcessedOfferRef.current = serializedOffer;
+        lastProcessedAnswerRef.current = null;
+        await sendSignal({
+          spaceId: live.spaceId,
+          callId: callId as Id<"calls">,
+          offerSdp: serializedOffer,
+        });
+      }
+    } catch (camErr) {
+      setCameraOn(false);
+      setRtcNote(
+        camErr instanceof Error
+          ? `Camera could not turn on: ${camErr.message}`
+          : "Camera permission denied or camera busy.",
+      );
+    }
+  };
+
+  const handleResumeBlockedAudio = () => {
+    tick();
+    const el = remoteAudioElRef.current;
+    if (!el) return;
+    el.muted = false;
+    el.volume = speaker ? 1 : 0.72;
+    void el
+      .play?.()
+      .then(() => setAudioBlocked(false))
+      .catch(() => setAudioBlocked(true));
+  };
+
   const handleHangUp = async () => {
     impact();
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -334,6 +474,17 @@ export default function ActiveCallScreen() {
 
   return (
     <View className="flex-1 bg-[#160A1E]">
+      {Platform.OS === "web" && remoteStream ? (
+        <WebAudioSink
+          stream={remoteStream}
+          speaker={speaker}
+          onAudioEl={(el) => {
+            remoteAudioElRef.current = el;
+          }}
+          onBlockedChange={setAudioBlocked}
+        />
+      ) : null}
+
       <DuskPhotoFrame
         previewKey={isSaee ? "manthan" : "saee"}
         style={StyleSheet.absoluteFill}
@@ -359,7 +510,7 @@ export default function ActiveCallScreen() {
       <View className="mx-auto w-full max-w-[560px] flex-1 justify-between px-5 py-12">
         <View className="items-center gap-2">
           <Text className="text-[11px] font-semibold tracking-[1.6px] text-[#FFE3C7]">
-            {cameraOn ? "IN VIDEO CALL" : "IN AUDIO CALL"} · NEVER RECORDED
+            {showVideoStage ? "IN VIDEO CALL" : "IN AUDIO CALL"} · NEVER RECORDED
           </Text>
           <Text className="font-display text-[34px] text-[#FFF8F0]">{partnerName}</Text>
           <View
@@ -370,21 +521,34 @@ export default function ActiveCallScreen() {
               borderColor: "rgba(255,255,255,0.28)",
             }}
           >
-            <View className="h-2 w-2 rounded-full bg-[#E86A92]" />
+            <View
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: peerConnected ? "#4ADE80" : "#E86A92" }}
+            />
             <Text className="text-[13.5px] font-medium text-[#FFF8F0]" style={tabularNums}>
               {backgroundPaused
                 ? "Paused cleanly"
                 : reconnecting
                   ? "Reconnecting..."
-                  : `${durationLabel} · ${hasTurnRelay ? "TURN relay" : "Direct"}`}
+                  : `${durationLabel} · ${peerConnected ? (hasTurnRelay ? "Live · TURN" : "Live voice") : "Connecting..."}`}
             </Text>
           </View>
           {rtcNote ? (
             <Text className="mt-1 text-center text-[12px] text-[#C9A9BA]">{rtcNote}</Text>
           ) : null}
+          {audioBlocked ? (
+            <GlassPill
+              onPress={handleResumeBlockedAudio}
+              className="mt-1 min-h-[38px] px-4 py-1.5"
+            >
+              <Text className="text-[13px] font-semibold text-[#FFF8F0]">
+                Tap to enable partner audio
+              </Text>
+            </GlassPill>
+          ) : null}
         </View>
 
-        {cameraOn ? (
+        {showVideoStage ? (
           <View
             className="my-4 flex-1 overflow-hidden rounded-hero"
             style={{
@@ -392,7 +556,7 @@ export default function ActiveCallScreen() {
               borderColor: "rgba(255,255,255,0.22)",
             }}
           >
-            {remoteStream && Platform.OS === "web" ? (
+            {remoteHasVideo && remoteStream && Platform.OS === "web" ? (
               <WebMediaView stream={remoteStream} style={{ width: "100%", height: "100%" }} />
             ) : (
               <DuskPhotoFrame previewKey={isSaee ? "manthan" : "saee"} style={StyleSheet.absoluteFill} />
@@ -402,7 +566,7 @@ export default function ActiveCallScreen() {
               className="absolute bottom-4 right-4 overflow-hidden rounded-card"
               style={{ borderWidth: 1.5, borderColor: "rgba(255,255,255,0.35)" }}
             >
-              {localStream && Platform.OS === "web" ? (
+              {cameraOn && localStream && Platform.OS === "web" ? (
                 <WebMediaView
                   stream={localStream}
                   muted
@@ -416,22 +580,21 @@ export default function ActiveCallScreen() {
                 />
               )}
               <Text className="bg-black/60 py-0.5 text-center text-[10px] text-[#FFF8F0]">
-                {frontCamera ? "Front" : "Back"}
+                {cameraOn ? (frontCamera ? "Front" : "Back") : "Cam off"}
               </Text>
             </View>
           </View>
         ) : (
           <View className="items-center gap-4">
-            {remoteStream && Platform.OS === "web" ? (
-              <WebMediaView stream={remoteStream} style={{ width: 1, height: 1, opacity: 0 }} />
-            ) : null}
             <GlassAvatarRing
               size={154}
               imageSource={partnerPreview.uri ? { uri: partnerPreview.uri } : null}
               fallbackInitial={partnerName.slice(0, 1)}
               active
             />
-            <Text className="text-[14px] text-[#C9A9BA]">Keypad-free calm audio</Text>
+            <Text className="text-[14px] text-[#C9A9BA]">
+              {peerConnected ? "Voice connected · echo cancellation on" : "Connecting microphone..."}
+            </Text>
           </View>
         )}
 
@@ -481,18 +644,18 @@ export default function ActiveCallScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={cameraOn ? "Turn camera off" : "Turn camera on"}
-              onPress={() => setCameraOn((v) => !v)}
+              onPress={() => void handleToggleCamera()}
               className="items-center gap-1"
             >
               <View
                 className="h-12 w-12 items-center justify-center rounded-full"
                 style={{
-                  backgroundColor: cameraOn ? "rgba(255, 255, 255, 0.22)" : "rgba(232, 106, 146, 0.35)",
+                  backgroundColor: cameraOn ? "rgba(255, 255, 255, 0.34)" : "rgba(232, 106, 146, 0.35)",
                 }}
               >
                 <SymbolView {...symbolProps("video.fill")} size={19} tintColor="#FFF8F0" />
               </View>
-              <Text className="text-[11px] font-medium text-[#FFF8F0]">Camera</Text>
+              <Text className="text-[11px] font-medium text-[#FFF8F0]">{cameraOn ? "Cam on" : "Camera"}</Text>
             </Pressable>
 
             <Pressable
@@ -517,7 +680,16 @@ export default function ActiveCallScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Toggle speaker"
-              onPress={() => setSpeaker((v) => !v)}
+              onPress={() => {
+                tick();
+                setSpeaker((v) => {
+                  const next = !v;
+                  if (remoteAudioElRef.current) {
+                    remoteAudioElRef.current.volume = next ? 1 : 0.72;
+                  }
+                  return next;
+                });
+              }}
               className="items-center gap-1"
             >
               <View

@@ -15,14 +15,17 @@ export interface RtcStreamHandle {
 }
 
 export interface RtcTrackHandle {
+  id?: string;
   kind: "audio" | "video" | string;
   enabled: boolean;
+  readyState?: string;
   stop: () => void;
 }
 
-interface RtcPeerHandle {
+export interface RtcPeerHandle {
   iceConnectionState: string;
   connectionState: string;
+  signalingState?: string;
   localDescription: { type: string; sdp: string } | null;
   remoteDescription: { type: string; sdp: string } | null;
   addTrack: (track: RtcTrackHandle, stream: RtcStreamHandle) => void;
@@ -34,16 +37,26 @@ interface RtcPeerHandle {
   addIceCandidate: (cand: unknown) => Promise<void>;
   close: () => void;
   onicecandidate: ((ev: { candidate: unknown }) => void) | null;
-  ontrack: ((ev: { streams?: RtcStreamHandle[] }) => void) | null;
+  ontrack: ((ev: { track?: RtcTrackHandle; streams?: RtcStreamHandle[] }) => void) | null;
   onconnectionstatechange: (() => void) | null;
   oniceconnectionstatechange: (() => void) | null;
 }
 
+type RtcMediaStreamCtor = new (tracks?: RtcTrackHandle[]) => RtcStreamHandle & {
+  addTrack?: (track: RtcTrackHandle) => void;
+};
+
 type RtcGlobal = {
   RTCPeerConnection?: new (cfg: { iceServers: IceServerItem[] }) => RtcPeerHandle;
+  MediaStream?: RtcMediaStreamCtor;
   navigator?: {
     mediaDevices?: {
-      getUserMedia: (c: { audio: boolean; video: boolean | { facingMode: string } }) => Promise<RtcStreamHandle>;
+      getUserMedia: (c: {
+        audio: boolean | { echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean };
+        video:
+          | boolean
+          | { facingMode: string; width?: { ideal: number }; height?: { ideal: number } };
+      }) => Promise<RtcStreamHandle>;
     };
   };
   AudioContext?: new () => {
@@ -80,6 +93,7 @@ export async function createPeerSession(params: {
 }): Promise<{
   pc: RtcPeerHandle;
   localStream: RtcStreamHandle;
+  cameraUnavailableReason?: string;
 }> {
   const g = globalThis as unknown as RtcGlobal;
   if (!g.RTCPeerConnection || !g.navigator?.mediaDevices?.getUserMedia) {
@@ -90,15 +104,47 @@ export async function createPeerSession(params: {
     );
   }
 
-  const localStream = await g.navigator.mediaDevices.getUserMedia({
-    audio: true,
-    video: params.mode === "video" ? { facingMode: params.facingMode ?? "user" } : false,
-  });
+  const audioConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  };
+
+  let localStream: RtcStreamHandle;
+  let cameraUnavailableReason: string | undefined;
+
+  if (params.mode === "video") {
+    try {
+      localStream = await g.navigator.mediaDevices.getUserMedia({
+        audio: audioConstraints,
+        video: {
+          facingMode: params.facingMode ?? "user",
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+      });
+    } catch (camErr) {
+      // Camera may be held by another tab/device or permission declined — still connect crystal-clear audio.
+      cameraUnavailableReason =
+        camErr instanceof Error ? camErr.message : "Camera unavailable — connected with audio.";
+      localStream = await g.navigator.mediaDevices.getUserMedia({
+        audio: audioConstraints,
+        video: false,
+      });
+    }
+  } else {
+    localStream = await g.navigator.mediaDevices.getUserMedia({
+      audio: audioConstraints,
+      video: false,
+    });
+  }
 
   const pc = new g.RTCPeerConnection({ iceServers: params.iceServers });
   for (const track of localStream.getTracks()) {
     pc.addTrack(track, localStream);
   }
+
+  const collectedTracks: RtcTrackHandle[] = [];
 
   pc.onicecandidate = (ev) => {
     if (ev.candidate) {
@@ -106,6 +152,17 @@ export async function createPeerSession(params: {
     }
   };
   pc.ontrack = (ev) => {
+    const incomingTrack = ev.track;
+    if (incomingTrack) {
+      const exists = collectedTracks.some((t) =>
+        incomingTrack.id ? t.id === incomingTrack.id : t === incomingTrack,
+      );
+      if (!exists) collectedTracks.push(incomingTrack);
+      if (g.MediaStream) {
+        params.onRemoteStream(new g.MediaStream(collectedTracks));
+        return;
+      }
+    }
     if (ev.streams?.[0]) {
       params.onRemoteStream(ev.streams[0]);
     }
@@ -117,7 +174,51 @@ export async function createPeerSession(params: {
     params.onConnectionState(pc.connectionState || pc.iceConnectionState);
   };
 
-  return { pc, localStream };
+  return { pc, localStream, cameraUnavailableReason };
+}
+
+function mergeAudioAndVideoStream(
+  currentStream: RtcStreamHandle | null,
+  newVideoTrack: RtcTrackHandle,
+): RtcStreamHandle {
+  const g = globalThis as unknown as RtcGlobal;
+  const audioTracks = currentStream?.getAudioTracks() ?? [];
+  if (g.MediaStream) {
+    return new g.MediaStream([...audioTracks, newVideoTrack]);
+  }
+  return currentStream!;
+}
+
+export async function enableCameraOnPeer(
+  pc: RtcPeerHandle,
+  currentStream: RtcStreamHandle | null,
+  facing: "user" | "environment" = "user",
+): Promise<{ stream: RtcStreamHandle; needsRenegotiation: boolean }> {
+  const g = globalThis as unknown as RtcGlobal;
+  if (!g.navigator?.mediaDevices?.getUserMedia) {
+    throw new Error("Camera access is unavailable in this runtime.");
+  }
+
+  const newVideoStream = await g.navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+  });
+  const newTrack = newVideoStream.getVideoTracks()[0];
+  if (!newTrack) throw new Error("No camera video track returned.");
+
+  for (const old of currentStream?.getVideoTracks() ?? []) {
+    old.stop();
+  }
+
+  const merged = mergeAudioAndVideoStream(currentStream, newTrack);
+  const existingVideoSender = pc.getSenders?.().find((s) => s.track?.kind === "video");
+  if (existingVideoSender?.replaceTrack) {
+    await existingVideoSender.replaceTrack(newTrack);
+    return { stream: merged, needsRenegotiation: false };
+  }
+
+  pc.addTrack(newTrack, merged);
+  return { stream: merged, needsRenegotiation: true };
 }
 
 export async function switchCameraFacing(
@@ -125,24 +226,8 @@ export async function switchCameraFacing(
   currentStream: RtcStreamHandle | null,
   nextFacing: "user" | "environment",
 ): Promise<RtcStreamHandle | null> {
-  const g = globalThis as unknown as RtcGlobal;
-  if (!g.navigator?.mediaDevices?.getUserMedia) return null;
-
-  const newVideoStream = await g.navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: { facingMode: nextFacing },
-  });
-  const newTrack = newVideoStream.getVideoTracks()[0];
-  if (!newTrack) return null;
-
-  const sender = pc.getSenders?.().find((s) => s.track?.kind === "video");
-  if (sender?.replaceTrack) {
-    await sender.replaceTrack(newTrack);
-  }
-  for (const old of currentStream?.getVideoTracks() ?? []) {
-    old.stop();
-  }
-  return newVideoStream;
+  const { stream } = await enableCameraOnPeer(pc, currentStream, nextFacing);
+  return stream;
 }
 
 /**

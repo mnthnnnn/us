@@ -1258,4 +1258,78 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     resetAppLockSession();
     expect(isAppLockSessionUnlocked()).toBe(false);
   });
+
+  it("17. Supports full audio/video call signaling, mid-call camera renegotiation offer/answer, and call event logging", async () => {
+    const t = createTestBackend();
+    const manthan = await signUpUser(t, "manthan-call@us.app");
+    const saee = await signUpUser(t, "saee-call@us.app");
+
+    const { spaceId } = await manthan.mutation(api.spaces.createSpace, { displayName: "Manthan" });
+    const { rawCode } = await manthan.mutation(api.spaces.createInvitation, { spaceId });
+    await saee.mutation(api.spaces.acceptInvitation, { inviteCode: rawCode, displayName: "Saee" });
+
+    // 1) Manthan starts an audio call
+    const { callId } = await manthan.mutation(api.calls.startCall, {
+      spaceId,
+      kind: "audio",
+    });
+
+    // 2) Saee sees incoming ringing call
+    const active = await saee.query(api.calls.getActiveCall, { spaceId });
+    expect(active?._id).toBe(callId);
+    expect(active?.status).toBe("ringing");
+
+    // 3) Offer, Answer, ICE exchange, Connected
+    await manthan.mutation(api.calls.sendSignal, {
+      spaceId,
+      callId,
+      offerSdp: JSON.stringify({ type: "offer", sdp: "v=0-audio" }),
+    });
+    await saee.mutation(api.calls.sendSignal, {
+      spaceId,
+      callId,
+      answerSdp: JSON.stringify({ type: "answer", sdp: "v=0-audio-ans" }),
+    });
+    await manthan.mutation(api.calls.sendSignal, {
+      spaceId,
+      callId,
+      iceCandidate: JSON.stringify({ candidate: "cand-1" }),
+    });
+    await saee.mutation(api.calls.updateCallState, {
+      spaceId,
+      callId,
+      status: "connected",
+    });
+
+    // 4) Mid-call camera turned ON -> fresh renegotiation offer + answer
+    await saee.mutation(api.calls.sendSignal, {
+      spaceId,
+      callId,
+      offerSdp: JSON.stringify({ type: "offer", sdp: "v=0-audio-plus-video" }),
+    });
+    await manthan.mutation(api.calls.sendSignal, {
+      spaceId,
+      callId,
+      answerSdp: JSON.stringify({ type: "answer", sdp: "v=0-audio-plus-video-ans" }),
+    });
+
+    const midCall = await manthan.query(api.calls.getCall, { spaceId, callId });
+    expect(midCall?.offerSdp).toContain("v=0-audio-plus-video");
+    expect(midCall?.answerSdp).toContain("v=0-audio-plus-video-ans");
+    expect(midCall?.iceCandidates).toHaveLength(1);
+
+    // 5) Hang up logs call history + chat call_event card
+    await manthan.mutation(api.calls.updateCallState, {
+      spaceId,
+      callId,
+      status: "ended",
+      durationSec: 42,
+    });
+    const history = await saee.query(api.calls.listCallHistory, {
+      spaceId,
+      paginationOpts: { numItems: 5, cursor: null },
+    });
+    expect(history.page[0]?.status).toBe("ended");
+    expect(history.page[0]?.durationSec).toBe(42);
+  });
 });
