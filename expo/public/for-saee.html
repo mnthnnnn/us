@@ -58,7 +58,7 @@
       background: var(--bg-grad);
       color: var(--ink);
       font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-      padding: max(18px, env(safe-area-inset-top)) 20px calc(114px + env(safe-area-inset-bottom));
+      padding: max(18px, env(safe-area-inset-top)) 20px max(34px, env(safe-area-inset-bottom));
       overflow-x: hidden;
       -webkit-font-smoothing: antialiased;
     }
@@ -559,17 +559,15 @@
       color: var(--ink);
     }
 
-    /* 7. Floating Glass Tab Dock at Bottom (Exact match to FloatingTabBar) */
+    /* 7. Glass Tab Dock at Bottom (Exact match to FloatingTabBar, placed in flow so it never overlaps cards) */
     .floating-dock-wrap {
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: max(16px, env(safe-area-inset-bottom));
+      position: relative;
       display: flex;
       justify-content: center;
-      padding: 0 16px;
-      z-index: 30;
-      pointer-events: none;
+      margin: 22px auto 0;
+      max-width: 440px;
+      padding: 0;
+      z-index: 10;
     }
     .floating-dock {
       pointer-events: auto;
