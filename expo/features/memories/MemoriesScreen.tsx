@@ -252,6 +252,46 @@ export function MemoriesScreen() {
 
       <SampleToggle />
 
+      {/* Top Navigation Switcher: Photos (Memories) · Clips Feed (Reels) · Diary */}
+      <Animated.View entering={enter(0)} style={{ marginBottom: 14 }}>
+        <GlassSheet className="flex-row items-center gap-1.5 p-1.5" style={{ borderRadius: 999 }}>
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: true }}
+            onPress={() => tick()}
+            className="flex-1 min-h-[38px] items-center justify-center overflow-hidden rounded-full"
+          >
+            <LinearGradient
+              colors={[...gradients.rosePeach]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <Text className="text-[12.5px] font-semibold text-[#FFF8F0]">Memories</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="tab"
+            onPress={() => {
+              tick();
+              router.push("/memories/clips");
+            }}
+            className="flex-1 min-h-[38px] items-center justify-center rounded-full"
+          >
+            <Text className="text-[12.5px] font-semibold text-foreground">Clips Feed</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="tab"
+            onPress={() => {
+              tick();
+              router.push("/us/diary");
+            }}
+            className="flex-1 min-h-[38px] items-center justify-center rounded-full"
+          >
+            <Text className="text-[12.5px] font-semibold text-foreground">Diary</Text>
+          </Pressable>
+        </GlassSheet>
+      </Animated.View>
+
       {/* Direct, clear Photo & Reel post actions for both Manthan & Saee */}
       <Animated.View entering={enter(0)} style={{ marginBottom: 14 }}>
         <View className="flex-row gap-2.5">

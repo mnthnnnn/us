@@ -225,17 +225,17 @@ export default function ClipsFeedScreen() {
         style={{ top: insets.top + 10 }}
       >
         <View className="flex-row items-center justify-between">
-          <View className="flex-row items-center gap-2">
-            <GlassPill onPress={() => router.back()} className="min-h-[38px] gap-1.5 px-3.5 py-1.5">
-              <SymbolView {...symbolProps("chevron.left")} size={15} tintColor="#FFF8F0" />
-              <Text className="text-[13.5px] font-semibold text-[#FFF8F0]">Clips</Text>
+          <View className="flex-row items-center gap-1.5">
+            <GlassPill onPress={() => router.back()} className="min-h-[38px] gap-1 px-3 py-1.5">
+              <SymbolView {...symbolProps("chevron.left")} size={14} tintColor="#FFF8F0" />
+              <Text className="text-[12.5px] font-semibold text-[#FFF8F0]">Memories</Text>
             </GlassPill>
-            <View
-              className="rounded-full px-2.5 py-1"
-              style={{ backgroundColor: "rgba(255,248,240,0.16)" }}
+            <GlassPill
+              onPress={() => router.push("/us/diary")}
+              className="min-h-[38px] px-3 py-1.5"
             >
-              <Text className="text-[11px] font-semibold text-[#FFE3C7]">For You ♡</Text>
-            </View>
+              <Text className="text-[12.5px] font-semibold text-[#FFE3C7]">Diary</Text>
+            </GlassPill>
           </View>
 
           <View className="flex-row items-center gap-2">

@@ -295,8 +295,8 @@ export function startGentleRingtone(
 }
 
 /**
- * Plays one soft physiological lub-dub heartbeat sound whose warmth scales gently with hold duration.
- * Honors sound mute, volume setting, and quiet hours.
+ * Plays one warm multi-harmonic lub-dub heartbeat sound audible clearly even on small phone speakers,
+ * whose warmth scales gently with hold duration. Honors sound mute, volume setting, and quiet hours.
  */
 export function playHeartbeatLubDub(intensity = 0.5): void {
   if (!soundCfg.enabled || soundCfg.inQuietHours) return;
@@ -305,12 +305,14 @@ export function playHeartbeatLubDub(intensity = 0.5): void {
   }
   const ctx = getAudioContext();
   if (!ctx) return;
-  const clamped = Math.max(0.25, Math.min(1, intensity));
+  const clamped = Math.max(0.3, Math.min(1, intensity));
   try {
-    // Lub (first heart sound)
-    scheduleTone(ctx, 64, 0, 0.11, 0.08 + clamped * 0.07, "sine", 42);
-    // Dub (second softer beat ~165ms later)
-    scheduleTone(ctx, 54, 0.165, 0.12, 0.06 + clamped * 0.055, "sine", 36);
+    // Lub (phone-speaker audible chest thump: 122->76Hz + warm 185Hz overtone)
+    scheduleTone(ctx, 122, 0, 0.13, 0.22 + clamped * 0.12, "sine", 74);
+    scheduleTone(ctx, 185, 0.005, 0.09, 0.09 + clamped * 0.05, "triangle", 118);
+    // Dub (softer resonant second beat ~175ms later)
+    scheduleTone(ctx, 98, 0.175, 0.14, 0.18 + clamped * 0.09, "sine", 62);
+    scheduleTone(ctx, 152, 0.18, 0.09, 0.07 + clamped * 0.04, "triangle", 96);
   } catch {
     // Ignore audio context autoplay gating safely
   }

@@ -293,10 +293,37 @@ export function UsCard({
   hero?: boolean;
   variant?: "default" | "elevated" | "subtle" | "accent";
 }) {
+  const reduce = useReduceMotion();
+  const hover = useSharedValue(0);
+
+  const depthStyle = useAnimatedStyle(() => {
+    if (reduce) return {};
+    return {
+      transform: [
+        { perspective: 1000 },
+        { scale: 1 - hover.value * 0.014 },
+        { rotateX: `${hover.value * 1.6}deg` },
+      ],
+    };
+  });
+
   return (
-    <GlassSheet hero={hero} variant={variant} className={className} {...rest}>
-      {children}
-    </GlassSheet>
+    <Animated.View
+      style={depthStyle}
+      onTouchStart={() => {
+        if (!reduce) hover.value = withSpring(1, { dampingRatio: 0.86, duration: 140 });
+      }}
+      onTouchEnd={() => {
+        if (!reduce) hover.value = withSpring(0, { dampingRatio: 0.84, duration: 240 });
+      }}
+      onTouchCancel={() => {
+        if (!reduce) hover.value = withSpring(0, { dampingRatio: 0.84, duration: 240 });
+      }}
+    >
+      <GlassSheet hero={hero} variant={variant} className={className} {...rest}>
+        {children}
+      </GlassSheet>
+    </Animated.View>
   );
 }
 
@@ -915,13 +942,25 @@ export function PaperPage({
 
   const top = Platform.OS === "ios" ? Math.max(22, insets.top + 6) : insets.top + 22;
   const bottom = Platform.OS === "web" ? tabClearance + 44 : 48;
+  const reduce = useReduceMotion();
+  const scrollDepthStyle = useAnimatedStyle(() => {
+    if (reduce || !scroll) return {};
+    const clamped = Math.max(-24, Math.min(24, scrollY.value * 0.04));
+    return {
+      transform: [
+        { perspective: 1100 },
+        { translateY: -clamped * 0.15 },
+      ],
+    };
+  });
+
   const content = (
-    <View
+    <Animated.View
       className="w-full max-w-[520px] self-center px-5"
-      style={{ paddingTop: top, paddingBottom: bottom + extraBottom }}
+      style={[{ paddingTop: top, paddingBottom: bottom + extraBottom }, scrollDepthStyle]}
     >
       {children}
-    </View>
+    </Animated.View>
   );
 
   return (

@@ -84,10 +84,10 @@ async function encodeCompactFormat(
 }
 
 /**
- * Super-compresses photos on-device BEFORE uploading to Cloudflare R2:
- * - Default mode: multi-pass edge + quality scaling down to ~40-90 KB (<=1440px, hard micro cap <=120 KB)
+ * Smart high-clarity compression on-device BEFORE uploading to Cloudflare R2:
+ * - Default mode: crisp 1920px retina WebP/JPEG (quality floor 0.72, target ~140-240 KB — zero visible quality drop)
  * - Strips EXIF/GPS metadata automatically while preserving orientation & colour
- * - Generates a compact ~320px thumbnail (<=22 KB) + soft blur placeholder
+ * - Generates a ~360px thumbnail (~28 KB) + soft blur placeholder
  */
 export async function compressPhotoForUpload(input: {
   uri: string;

@@ -515,7 +515,7 @@ export function HomeScreen() {
                   color: colors.foreground,
                 }}
               >
-                to us.
+                {(selfName.split(" ")[0] || "love")}.
               </Text>
               <SwashUnderline />
             </View>
@@ -875,21 +875,76 @@ export function HomeScreen() {
         />
       </Animated.View>
 
-      {/* Diary, Doodle & Curated Monthly Scrapbook Strip */}
+      {/* Premium Feed Compose & World Bar (Post Photo / Post Reel / Clips / Memories / Diary) */}
       <Animated.View entering={enter(3)} style={{ marginBottom: 18 }}>
-        <GlassSheet className="gap-2.5 px-4 py-3.5" style={{ borderRadius: 24 }}>
-          <Text className="text-[10.5px] font-semibold tracking-[1.4px] text-rose">
-            OUR WORLD TOGETHER
-          </Text>
+        <GlassSheet className="gap-3 px-4 py-4" style={{ borderRadius: 26 }}>
+          <View className="flex-row items-center justify-between">
+            <Text className="text-[10.5px] font-semibold tracking-[1.5px] text-rose">
+              SHARE TO OUR FEED
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                tick();
+                router.push("/memories/clips");
+              }}
+              className="flex-row items-center gap-1"
+            >
+              <SymbolView {...symbolProps("play.rectangle.fill")} size={12} tintColor={colors.mutedForeground} />
+              <Text className="text-[11.5px] font-semibold text-muted-foreground">Clips feed ›</Text>
+            </Pressable>
+          </View>
+
+          <View className="flex-row gap-2.5">
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                tick();
+                router.push("/memories/add?mode=photo");
+              }}
+              className="flex-1 min-h-[46px] flex-row items-center justify-center gap-2 overflow-hidden rounded-full active:scale-[0.98]"
+            >
+              <LinearGradient
+                colors={[...gradients.rosePeach]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <SymbolView {...symbolProps("photo")} size={15} tintColor="#FFF8F0" />
+              <Text className="text-[13.5px] font-semibold text-[#FFF8F0]">Post photo</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                tick();
+                router.push("/memories/add?mode=clip");
+              }}
+              className="flex-1 min-h-[46px] flex-row items-center justify-center gap-2 overflow-hidden rounded-full active:scale-[0.98]"
+            >
+              <LinearGradient
+                colors={[...gradients.plumAction]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <SymbolView {...symbolProps("play.fill")} size={15} tintColor="#FFF8F0" />
+              <Text className="text-[13.5px] font-semibold text-[#FFF8F0]">Post Reel</Text>
+            </Pressable>
+          </View>
+
           <View className="flex-row gap-2">
+            <GlassPill onPress={() => router.push("/(tabs)/memories")} className="flex-1 min-h-[38px]">
+              <Text className="text-[12px] font-semibold text-foreground">Memories</Text>
+            </GlassPill>
             <GlassPill onPress={() => router.push("/us/diary")} className="flex-1 min-h-[38px]">
               <Text className="text-[12px] font-semibold text-foreground">Diary</Text>
             </GlassPill>
-            <GlassPill onPress={() => router.push("/us/doodle")} className="flex-1 min-h-[38px]">
-              <Text className="text-[12px] font-semibold text-foreground">Doodle</Text>
-            </GlassPill>
             <GlassPill onPress={() => router.push("/us/scrapbook")} className="flex-1 min-h-[38px]">
               <Text className="text-[12px] font-semibold text-foreground">Scrapbook</Text>
+            </GlassPill>
+            <GlassPill onPress={() => router.push("/us/doodle")} className="flex-1 min-h-[38px]">
+              <Text className="text-[12px] font-semibold text-foreground">Doodle</Text>
             </GlassPill>
           </View>
         </GlassSheet>

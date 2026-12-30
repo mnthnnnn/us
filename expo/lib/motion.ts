@@ -186,19 +186,26 @@ function markSeen(screen: string) {
   else AsyncStorage.setItem(SEEN_KEY, JSON.stringify(all)).catch(() => {});
 }
 
-const RISE = 16;
+const RISE = 20;
 const STAGGER = 45;
-const STAGGERED = 6;
+const STAGGERED = 7;
 
 function rise(delay: number): EntryExitAnimationFunction {
   return () => {
     "worklet";
     return {
-      initialValues: { opacity: 0, transform: [{ translateY: RISE }] },
+      initialValues: {
+        opacity: 0,
+        transform: [{ perspective: 950 }, { translateY: RISE }, { scale: 0.965 }, { rotateX: "5deg" }],
+      },
       animations: {
-        // Opaque within the first sixth of the rise, so the motion reads as a rise and not a fade.
-        opacity: withDelay(delay, withTiming(1, { duration: 120 })),
-        transform: [{ translateY: withDelay(delay, withSpring(0, { dampingRatio: 1, duration: tempo.screen })) }],
+        opacity: withDelay(delay, withTiming(1, { duration: 150 })),
+        transform: [
+          { perspective: 950 },
+          { translateY: withDelay(delay, withSpring(0, { dampingRatio: 0.88, duration: tempo.screen })) },
+          { scale: withDelay(delay, withSpring(1, { dampingRatio: 0.88, duration: tempo.screen })) },
+          { rotateX: withDelay(delay, withSpring("0deg", { dampingRatio: 0.88, duration: tempo.screen })) },
+        ],
       },
     };
   };

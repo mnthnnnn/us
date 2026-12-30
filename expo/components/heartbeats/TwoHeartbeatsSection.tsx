@@ -23,7 +23,7 @@ import { UsCard } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
 import { heartbeatLubDubHaptic, heartBurstHaptic, success, tick } from "@/lib/haptics";
 import { useReduceMotion } from "@/lib/motion";
-import { playHeartbeatLubDub, playSoundCue } from "@/lib/sound";
+import { armWebAudio, playHeartbeatLubDub, playSoundCue } from "@/lib/sound";
 import { symbolProps } from "@/lib/symbols";
 import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
@@ -282,6 +282,7 @@ export function TwoHeartbeatsSection({ variant }: { variant: "full" | "card" }) 
 
   const handlePressIn = useCallback(() => {
     if (localHolding) return;
+    armWebAudio();
     setLocalHolding(true);
     setMergedFlash(false);
     mergedDuringHoldRef.current = partnerHolding;
