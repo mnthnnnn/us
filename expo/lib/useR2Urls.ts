@@ -1,0 +1,118 @@
+import { useAction } from "convex/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+
+type CachedEntry = { url: string; expiresAt: number };
+
+const memoryUrlCache = new Map<string, CachedEntry>();
+
+/**
+ * Primes a freshly uploaded R2 object key with its local URI so the sender renders the photo/thumb in 0ms
+ * without waiting for a signed-GET round-trip.
+ */
+export function primeR2Url(objectKey: string | undefined | null, localUrl: string | undefined | null): void {
+  if (!objectKey || !localUrl || !objectKey.startsWith("spaces/")) return;
+  memoryUrlCache.set(objectKey, {
+    url: localUrl,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+  });
+}
+
+/**
+ * Resolves private R2 object keys into short-lived signed GET URLs in parallel batches (30/batch),
+ * returning memory-cached hits synchronously on first render and prioritizing thumbnails before full images.
+ */
+export function useR2Urls(
+  spaceId: Id<"spaces"> | undefined,
+  keys: (string | undefined | null)[],
+): Record<string, string> {
+  const getSignedReadUrls = useAction(api.media.getSignedReadUrls);
+  const [resolved, setResolved] = useState<Record<string, string>>({});
+  const inFlightRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const rawSignature = keys.filter(Boolean).join("|");
+
+  const uniqueKeys = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const k of rawSignature.split("|")) {
+      if (!k || !k.startsWith("spaces/")) continue;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(k);
+    }
+    // Resolve lightweight thumbnails & posters ahead of heavy full-resolution objects.
+    out.sort((a, b) => {
+      const aThumb = a.includes("/thumb/") ? 0 : 1;
+      const bThumb = b.includes("/thumb/") ? 0 : 1;
+      return aThumb - bThumb;
+    });
+    return out;
+  }, [rawSignature]);
+
+  const stableSignature = uniqueKeys.join("|");
+
+  useEffect(() => {
+    if (!spaceId || !stableSignature) return;
+    const now = Date.now();
+    const keysList = stableSignature.split("|");
+
+    const missing: string[] = [];
+    for (const key of keysList) {
+      const hit = memoryUrlCache.get(key);
+      if (hit && hit.expiresAt - 30_000 > now) continue;
+      if (!inFlightRef.current.has(key)) {
+        missing.push(key);
+      }
+    }
+
+    if (missing.length === 0) return;
+
+    const batches: string[][] = [];
+    for (let i = 0; i < missing.length; i += 30) {
+      batches.push(missing.slice(i, i + 30));
+    }
+
+    for (const batch of batches) {
+      for (const k of batch) inFlightRef.current.add(k);
+      getSignedReadUrls({ spaceId, objectKeys: batch })
+        .then((map) => {
+          const fresh: Record<string, string> = {};
+          for (const [k, v] of Object.entries(map)) {
+            memoryUrlCache.set(k, v);
+            fresh[k] = v.url;
+          }
+          if (mountedRef.current && Object.keys(fresh).length > 0) {
+            setResolved((prev) => ({ ...prev, ...fresh }));
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          for (const k of batch) inFlightRef.current.delete(k);
+        });
+    }
+  }, [getSignedReadUrls, spaceId, stableSignature]);
+
+  return useMemo(() => {
+    if (!stableSignature) return resolved;
+    const now = Date.now();
+    const out: Record<string, string> = { ...resolved };
+    for (const key of stableSignature.split("|")) {
+      const hit = memoryUrlCache.get(key);
+      if (hit && hit.expiresAt > now && !out[key]) {
+        out[key] = hit.url;
+      }
+    }
+    return out;
+  }, [resolved, stableSignature]);
+}

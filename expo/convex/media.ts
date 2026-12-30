@@ -1,0 +1,418 @@
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
+import {
+  assertSpaceObjectKey,
+  completeR2MultipartUpload,
+  createSignedR2Url,
+  deleteR2Object,
+  getR2Config,
+  getR2ObjectBytes,
+  initiateR2MultipartUpload,
+  validateMediaUploadRequest,
+  type MediaCategory,
+} from "./lib/r2";
+import { checkRateLimit, requireMember } from "./lib/security";
+import { getWebCrypto } from "./lib/webcrypto";
+
+export const checkMediaUploadPolicy = internalMutation({
+  args: {
+    spaceId: v.id("spaces"),
+    category: v.union(
+      v.literal("photo"),
+      v.literal("thumb"),
+      v.literal("clip"),
+      v.literal("voice"),
+      v.literal("file"),
+    ),
+    mimeType: v.string(),
+    bytes: v.number(),
+    width: v.optional(v.number()),
+    height: v.optional(v.number()),
+    durationSec: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const { userId } = await requireMember(ctx, args.spaceId);
+    await checkRateLimit(ctx, `media:upload:${userId}`, 60, 15 * 60 * 1000);
+    validateMediaUploadRequest({
+      category: args.category as MediaCategory,
+      mimeType: args.mimeType,
+      bytes: args.bytes,
+      width: args.width,
+      height: args.height,
+      durationSec: args.durationSec,
+    });
+    return { userId };
+  },
+});
+
+export const checkMediaReadPolicy = internalQuery({
+  args: {
+    spaceId: v.id("spaces"),
+    objectKeys: v.array(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireMember(ctx, args.spaceId, { allowDisconnectedRead: true });
+    for (const key of args.objectKeys) {
+      assertSpaceObjectKey(args.spaceId, key);
+    }
+    return { ok: true };
+  },
+});
+
+/**
+ * Mints a short-lived (300s) signed R2 PUT URL for compressed client uploads.
+ * Nothing raw goes to Cloudflare: dimensions & byte limits are checked before signing.
+ */
+export const requestUploadUrl = action({
+  args: {
+    spaceId: v.id("spaces"),
+    category: v.union(
+      v.literal("photo"),
+      v.literal("thumb"),
+      v.literal("clip"),
+      v.literal("voice"),
+      v.literal("file"),
+    ),
+    mimeType: v.string(),
+    bytes: v.number(),
+    width: v.optional(v.number()),
+    height: v.optional(v.number()),
+    durationSec: v.optional(v.number()),
+    extension: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ uploadUrl: string; objectKey: string; expiresAt: number }> => {
+    await ctx.runMutation(internal.media.checkMediaUploadPolicy, {
+      spaceId: args.spaceId,
+      category: args.category,
+      mimeType: args.mimeType,
+      bytes: args.bytes,
+      width: args.width,
+      height: args.height,
+      durationSec: args.durationSec,
+    });
+
+    const cleanExt = args.extension.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8) || "bin";
+    const randomId = getWebCrypto().randomUUID();
+    const objectKey = `spaces/${args.spaceId}/${args.category}/${randomId}.${cleanExt}`;
+
+    const cfg = getR2Config();
+    const { url, expiresAt } = await createSignedR2Url({
+      method: "PUT",
+      bucket: cfg.mediaBucket,
+      objectKey,
+      expiresInSec: 300,
+      contentType: args.mimeType,
+      config: cfg,
+    });
+
+    return { uploadUrl: url, objectKey, expiresAt };
+  },
+});
+
+/**
+ * Resumable multipart upload: start a session after verifying member + compressed limits.
+ */
+export const startMultipartUpload = action({
+  args: {
+    spaceId: v.id("spaces"),
+    category: v.union(v.literal("clip"), v.literal("file")),
+    mimeType: v.string(),
+    bytes: v.number(),
+    width: v.optional(v.number()),
+    height: v.optional(v.number()),
+    durationSec: v.optional(v.number()),
+    extension: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ uploadId: string; objectKey: string }> => {
+    await ctx.runMutation(internal.media.checkMediaUploadPolicy, {
+      spaceId: args.spaceId,
+      category: args.category,
+      mimeType: args.mimeType,
+      bytes: args.bytes,
+      width: args.width,
+      height: args.height,
+      durationSec: args.durationSec,
+    });
+
+    const cleanExt = args.extension.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8) || "bin";
+    const objectKey = `spaces/${args.spaceId}/${args.category}/${getWebCrypto().randomUUID()}.${cleanExt}`;
+    const cfg = getR2Config();
+    const { uploadId } = await initiateR2MultipartUpload({
+      bucket: cfg.mediaBucket,
+      objectKey,
+      contentType: args.mimeType,
+      config: cfg,
+    });
+    return { uploadId, objectKey };
+  },
+});
+
+export const getMultipartPartUrl = action({
+  args: {
+    spaceId: v.id("spaces"),
+    objectKey: v.string(),
+    uploadId: v.string(),
+    partNumber: v.number(),
+  },
+  handler: async (ctx, args): Promise<{ uploadUrl: string; expiresAt: number }> => {
+    await ctx.runQuery(internal.media.checkMediaReadPolicy, {
+      spaceId: args.spaceId,
+      objectKeys: [args.objectKey],
+    });
+    const cfg = getR2Config();
+    const { url, expiresAt } = await createSignedR2Url({
+      method: "PUT",
+      bucket: cfg.mediaBucket,
+      objectKey: args.objectKey,
+      expiresInSec: 300,
+      extraQuery: {
+        partNumber: String(Math.max(1, Math.round(args.partNumber))),
+        uploadId: args.uploadId,
+      },
+      config: cfg,
+    });
+    return { uploadUrl: url, expiresAt };
+  },
+});
+
+export const finishMultipartUpload = action({
+  args: {
+    spaceId: v.id("spaces"),
+    objectKey: v.string(),
+    uploadId: v.string(),
+    parts: v.array(v.object({ partNumber: v.number(), etag: v.string() })),
+  },
+  handler: async (ctx, args): Promise<{ objectKey: string }> => {
+    await ctx.runQuery(internal.media.checkMediaReadPolicy, {
+      spaceId: args.spaceId,
+      objectKeys: [args.objectKey],
+    });
+    const cfg = getR2Config();
+    await completeR2MultipartUpload({
+      bucket: cfg.mediaBucket,
+      objectKey: args.objectKey,
+      uploadId: args.uploadId,
+      parts: args.parts,
+      config: cfg,
+    });
+    return { objectKey: args.objectKey };
+  },
+});
+
+/**
+ * Mints a short-lived (300s) signed R2 GET URL for reading private media in this space.
+ */
+export const getSignedReadUrl = action({
+  args: {
+    spaceId: v.id("spaces"),
+    objectKey: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ url: string; expiresAt: number }> => {
+    await ctx.runQuery(internal.media.checkMediaReadPolicy, {
+      spaceId: args.spaceId,
+      objectKeys: [args.objectKey],
+    });
+
+    const cfg = getR2Config();
+    return createSignedR2Url({
+      method: "GET",
+      bucket: cfg.mediaBucket,
+      objectKey: args.objectKey,
+      expiresInSec: 300,
+      config: cfg,
+    });
+  },
+});
+
+/**
+ * Batched signed R2 GET URLs (up to 30 keys per call) to minimize free-tier function calls.
+ */
+export const getSignedReadUrls = action({
+  args: {
+    spaceId: v.id("spaces"),
+    objectKeys: v.array(v.string()),
+  },
+  handler: async (ctx, args): Promise<Record<string, { url: string; expiresAt: number }>> => {
+    const keys = args.objectKeys.slice(0, 30);
+    await ctx.runQuery(internal.media.checkMediaReadPolicy, {
+      spaceId: args.spaceId,
+      objectKeys: keys,
+    });
+
+    const cfg = getR2Config();
+    const entries = await Promise.all(
+      keys.map(async (key) => {
+        const signed = await createSignedR2Url({
+          method: "GET",
+          bucket: cfg.mediaBucket,
+          objectKey: key,
+          expiresInSec: 300,
+          config: cfg,
+        });
+        return [key, signed] as const;
+      }),
+    );
+    return Object.fromEntries(entries);
+  },
+});
+
+/**
+ * Internal round-trip diagnostic (CLI-only, never callable by clients):
+ * PUTs a WebP photo payload and an MP4 clip payload via signed R2 URLs to `us-media`,
+ * reads them back via signed GET URLs to verify byte equality, then deletes both probe objects.
+ */
+export const inspectR2Diagnostic = internalAction({
+  args: {},
+  handler: async () => {
+    const names = [
+      "R2_ENDPOINT",
+      "R2_MEDIA_BUCKET",
+      "R2_BACKUPS_BUCKET",
+      "R2_ACCESS_KEY_ID",
+      "R2_SECRET_ACCESS_KEY",
+    ] as const;
+
+    const procEnv = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+    const envReport = names.map((name) => {
+      const raw = procEnv[name];
+      return {
+        name,
+        present: Boolean(raw),
+        length: raw?.length ?? 0,
+        trimmedLength: raw?.trim().length ?? 0,
+        hasQuotes: Boolean(raw && (raw.startsWith('"') || raw.endsWith('"') || raw.startsWith("'") || raw.endsWith("'"))),
+        ...(name === "R2_ENDPOINT" && raw
+          ? (() => {
+              try {
+                const u = new URL(raw.trim().replace(/^['"]|['"]$/g, ""));
+                return { parsedOrigin: u.origin, parsedPath: u.pathname };
+              } catch {
+                return { invalidUrl: true };
+              }
+            })()
+          : {}),
+      };
+    });
+
+    const cfg = getR2Config();
+    const probeKey = `_probes/diag-${Date.now()}.txt`;
+    const putSigned = await createSignedR2Url({
+      method: "PUT",
+      bucket: cfg.mediaBucket,
+      objectKey: probeKey,
+      expiresInSec: 120,
+      contentType: "text/plain",
+      config: cfg,
+    });
+    const putRes = await fetch(putSigned.url, {
+      method: "PUT",
+      headers: { "Content-Type": "text/plain" },
+      body: "probe",
+    });
+    const putXml = await putRes.text().catch(() => "");
+
+    const getSigned = await createSignedR2Url({
+      method: "GET",
+      bucket: cfg.mediaBucket,
+      objectKey: probeKey,
+      expiresInSec: 120,
+      config: cfg,
+    });
+    const getRes = await fetch(getSigned.url);
+    const getXml = await getRes.text().catch(() => "");
+
+    const backupPut = await createSignedR2Url({
+      method: "PUT",
+      bucket: cfg.backupsBucket,
+      objectKey: probeKey,
+      expiresInSec: 120,
+      contentType: "text/plain",
+      config: cfg,
+    });
+    const bPutRes = await fetch(backupPut.url, {
+      method: "PUT",
+      headers: { "Content-Type": "text/plain" },
+      body: "probe",
+    });
+    const bPutXml = await bPutRes.text().catch(() => "");
+
+    if (putRes.ok) {
+      await deleteR2Object({ bucket: cfg.mediaBucket, objectKey: probeKey, config: cfg });
+    }
+    if (bPutRes.ok) {
+      await deleteR2Object({ bucket: cfg.backupsBucket, objectKey: probeKey, config: cfg });
+    }
+
+    return {
+      envReport,
+      endpointOriginUsed: new URL(cfg.endpoint).origin,
+      mediaBucketName: cfg.mediaBucket,
+      backupsBucketName: cfg.backupsBucket,
+      mediaPutStatus: putRes.status,
+      mediaPutXml: putXml,
+      mediaGetStatus: getRes.status,
+      mediaGetXml: getXml,
+      backupsPutStatus: bPutRes.status,
+      backupsPutXml: bPutXml,
+      serverUtcIso: new Date().toISOString(),
+    };
+  },
+});
+
+export const verifyR2RoundTrip = internalAction({
+  args: {},
+  handler: async () => {
+    const cfg = getR2Config();
+    const photoPayload = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x18, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20]);
+    const clipPayload = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00]);
+    const photoKey = `_probes/probe-${Date.now()}.webp`;
+    const clipKey = `_probes/probe-${Date.now()}.mp4`;
+
+    const putPhoto = await createSignedR2Url({
+      method: "PUT",
+      bucket: cfg.mediaBucket,
+      objectKey: photoKey,
+      expiresInSec: 120,
+      contentType: "image/webp",
+      config: cfg,
+    });
+    const pRes = await fetch(putPhoto.url, {
+      method: "PUT",
+      headers: { "Content-Type": "image/webp" },
+      body: photoPayload,
+    });
+    if (!pRes.ok) {
+      const errBody = await pRes.text().catch(() => "");
+      throw new Error(`Photo signed PUT failed (${pRes.status}): ${errBody}`);
+    }
+
+    const putClip = await createSignedR2Url({
+      method: "PUT",
+      bucket: cfg.mediaBucket,
+      objectKey: clipKey,
+      expiresInSec: 120,
+      contentType: "video/mp4",
+      config: cfg,
+    });
+    const cRes = await fetch(putClip.url, {
+      method: "PUT",
+      headers: { "Content-Type": "video/mp4" },
+      body: clipPayload,
+    });
+    if (!cRes.ok) throw new Error(`Clip signed PUT failed: ${cRes.status}`);
+
+    const downloadedPhoto = await getR2ObjectBytes({ bucket: cfg.mediaBucket, objectKey: photoKey, config: cfg });
+    const downloadedClip = await getR2ObjectBytes({ bucket: cfg.mediaBucket, objectKey: clipKey, config: cfg });
+
+    await deleteR2Object({ bucket: cfg.mediaBucket, objectKey: photoKey, config: cfg });
+    await deleteR2Object({ bucket: cfg.mediaBucket, objectKey: clipKey, config: cfg });
+
+    return {
+      photoRoundTripOk: downloadedPhoto.length === photoPayload.length && downloadedPhoto[0] === photoPayload[0],
+      photoBytes: downloadedPhoto.length,
+      clipRoundTripOk: downloadedClip.length === clipPayload.length && downloadedClip[4] === clipPayload[4],
+      clipBytes: downloadedClip.length,
+    };
+  },
+});

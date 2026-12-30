@@ -1,0 +1,1014 @@
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { Image } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
+import { useRouter } from "expo-router";
+import { SymbolView } from "expo-symbols";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { ExpandCard } from "@/components/ui/ExpandCard";
+import {
+  DuskPhotoFrame,
+  GlassIconButton,
+  GlassPill,
+  GlassSheet,
+  HeartBurstOverlay,
+} from "@/components/ui/LiquidGlass";
+import { NotificationPopover } from "@/components/ui/NotificationPopover";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import {
+  localMediaUrl,
+  useLocalPreviewManifest,
+} from "@/features/local-preview-media";
+import { type MemoryItem, type WarmReaction } from "@/features/sample-data";
+import {
+  EmptyInvitation,
+  PairMark,
+  PaperPage,
+  QuietAction,
+  SampleToggle,
+  SectionHeading,
+  SoftInput,
+  UsCard,
+  WarmReactionBar,
+} from "@/features/shared";
+import { useDemo } from "@/lib/demo-store";
+import { impact, success, tick } from "@/lib/haptics";
+import { useEntrance } from "@/lib/motion";
+import { symbolProps } from "@/lib/symbols";
+import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
+import { useLiveUs } from "@/lib/useLiveUs";
+import { useR2Urls } from "@/lib/useR2Urls";
+
+type MemoryFilter = "timeline" | "collections" | "favourites" | "on_this_day";
+
+type SampleMemoryDisplayItem = MemoryItem & {
+  localUri: string | null;
+  thumbUri: string | null;
+  blurDataUrl?: string;
+  previewIndex: number;
+};
+
+const FILTERS: { key: MemoryFilter; label: string }[] = [
+  { key: "timeline", label: "Timeline" },
+  { key: "collections", label: "Collections" },
+  { key: "favourites", label: "Favourites" },
+  { key: "on_this_day", label: "On this day" },
+];
+
+export function MemoriesScreen() {
+  const router = useRouter();
+  const colors = useThemeColors();
+  const dark = useAppColorScheme() === "dark";
+  const insets = useSafeAreaInsets();
+  const enter = useEntrance("memories");
+  const live = useLiveUs();
+  const isLive = live.isLive;
+  const localManifest = useLocalPreviewManifest();
+  const { state, toggleMemoryFavourite, reactToMemory, addMemoryNote, sendChatMessage } = useDemo();
+
+  const [filter, setFilter] = useState<MemoryFilter>("timeline");
+  const [viewMode, setViewMode] = useState<"grid" | "timeline">("grid");
+  const [selectedCollection, setSelectedCollection] = useState<string | null>(null);
+  const [selectedLiveCollectionId, setSelectedLiveCollectionId] = useState<Id<"collections"> | null>(
+    null,
+  );
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [lightboxHeart, setLightboxHeart] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const lastTapRef = useRef(0);
+
+  const liveMemoriesPaginated = usePaginatedQuery(
+    api.memories.listMemories,
+    live.spaceId
+      ? {
+          spaceId: live.spaceId,
+          favouritesOnly: filter === "favourites" ? true : undefined,
+          collectionId:
+            filter === "collections" && selectedLiveCollectionId ? selectedLiveCollectionId : undefined,
+        }
+      : "skip",
+    { initialNumItems: 30 },
+  );
+  const monthDayKey = useMemo(() => new Date().toISOString().slice(5, 10), []);
+  const liveOnThisDay = useQuery(
+    api.memories.listOnThisDay,
+    live.spaceId && filter === "on_this_day"
+      ? { spaceId: live.spaceId, monthDayKey }
+      : "skip",
+  );
+  const liveCollections = useQuery(
+    api.memories.listCollections,
+    live.spaceId ? { spaceId: live.spaceId } : "skip",
+  );
+
+  const liveClipsPaginated = usePaginatedQuery(
+    api.memories.listClips,
+    live.spaceId ? { spaceId: live.spaceId } : "skip",
+    { initialNumItems: 10 },
+  );
+  const toggleFavLive = useMutation(api.memories.toggleMemoryFavourite);
+  const reactLive = useMutation(api.memories.toggleMemoryReaction);
+  const addNoteLive = useMutation(api.memories.addMemoryNote);
+  const markTabViewed = useMutation(api.us.markTabViewed);
+
+  useEffect(() => {
+    if (!isLive || !live.spaceId) return;
+    if (live.homeSummary?.tabBadges?.memories) {
+      void markTabViewed({ spaceId: live.spaceId, tab: "memories" }).catch(() => {});
+    }
+  }, [isLive, live.homeSummary?.tabBadges?.memories, live.spaceId, markTabViewed]);
+
+  const liveList = useMemo(
+    () => (filter === "on_this_day" ? liveOnThisDay ?? [] : liveMemoriesPaginated.results),
+    [filter, liveMemoriesPaginated.results, liveOnThisDay],
+  );
+
+  const r2Urls = useR2Urls(
+    live.spaceId,
+    useMemo(
+      () => (isLive ? liveList.flatMap((m) => [m.thumbR2Key, m.r2Key]) : []),
+      [isLive, liveList],
+    ),
+  );
+
+  const collectionTitleById = useMemo(
+    () => new Map((liveCollections ?? []).map((c) => [c._id, c.title])),
+    [liveCollections],
+  );
+
+  // Merge user-added preview memories + local archive photos in preview mode
+  const samplePool: SampleMemoryDisplayItem[] = useMemo(() => {
+    const userAdded = state.memories
+      .filter((m) => !m.id.startsWith("mem-1") && !m.id.startsWith("mem-2") && !m.id.startsWith("mem-3") && !m.id.startsWith("mem-4") && !m.id.startsWith("mem-5") && !m.id.startsWith("mem-6"))
+      .map((m, idx) => ({
+        ...m,
+        localUri: m.localPhotoUri ?? m.localPosterUri ?? null,
+        thumbUri: m.localPhotoUri ?? m.localPosterUri ?? null,
+        blurDataUrl: undefined,
+        previewIndex: idx,
+      }));
+
+    if (!localManifest || localManifest.photos.length === 0) {
+      return state.memories.map((m, idx) => ({
+        ...m,
+        localUri: m.localPhotoUri ?? m.localPosterUri ?? null,
+        thumbUri: m.localPhotoUri ?? m.localPosterUri ?? null,
+        blurDataUrl: undefined,
+        previewIndex: idx,
+      }));
+    }
+    const archiveItems = localManifest.photos.map((p, idx) => ({
+      id: p.id,
+      title: idx === 0 ? "Golden evening together" : p.title,
+      caption: p.caption,
+      dateLabel: new Date(p.capturedAt).toLocaleDateString([], {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+      collection: p.collection,
+      isFavourite: idx < 6,
+      isClip: false,
+      imageKey: "memory" as const,
+      addedBy: (idx % 2 === 0 ? "Manthan" : "Saee") as "Manthan" | "Saee",
+      onThisDay: idx === 0,
+      localUri: localMediaUrl(p.photoRel),
+      thumbUri: localMediaUrl(p.thumbRel),
+      blurDataUrl: p.blurDataUrl,
+      previewIndex: idx,
+    }));
+    return [...userAdded, ...archiveItems];
+  }, [localManifest, state.memories]);
+
+  const sampleCollections = useMemo(() => {
+    const map = new Map<string, typeof samplePool>();
+    for (const m of samplePool) {
+      const list = map.get(m.collection) ?? [];
+      list.push(m);
+      map.set(m.collection, list);
+    }
+    return [...map.entries()];
+  }, [samplePool]);
+
+  const sampleFiltered = useMemo(() => {
+    if (filter === "favourites") return samplePool.filter((m) => m.isFavourite);
+    if (filter === "on_this_day") return samplePool.filter((m) => m.onThisDay);
+    if (filter === "collections" && selectedCollection) {
+      return samplePool.filter((m) => m.collection === selectedCollection);
+    }
+    return samplePool;
+  }, [filter, samplePool, selectedCollection]);
+
+  const activeLightboxSample =
+    !isLive && lightboxIdx !== null ? sampleFiltered[lightboxIdx] ?? null : null;
+
+  return (
+    <PaperPage tone="dusk">
+      <Animated.View entering={enter(0)} style={{ marginBottom: 20 }}>
+        <View className="flex-row items-center justify-between gap-3">
+          <View className="flex-1 pr-2">
+            <View className="mb-1.5 flex-row items-center gap-2">
+              <PairMark size={20} />
+              <Text className="text-[12px] font-semibold tracking-[0.4px] text-muted-foreground">
+                Manthan & Saee
+              </Text>
+            </View>
+            <Text className="font-display text-[34px] leading-[40px] tracking-[-0.6px] text-foreground">
+              Memories
+            </Text>
+            <Text className="mt-1 text-[14px] leading-5 text-muted-foreground">
+              Our story, beautifully kept ♡
+            </Text>
+          </View>
+          <View className="flex-row items-center gap-2 pt-3">
+            {filter !== "collections" ? (
+              <GlassIconButton
+                icon={viewMode === "grid" ? "rectangle.grid.1x2" : "square.grid.3x3"}
+                size={42}
+                accessibilityLabel={viewMode === "grid" ? "Switch to timeline view" : "Switch to 3-column grid"}
+                onPress={() => setViewMode((m) => (m === "grid" ? "timeline" : "grid"))}
+              />
+            ) : null}
+            <GlassIconButton
+              icon="magnifyingglass"
+              size={42}
+              accessibilityLabel="Search memories"
+              onPress={() => router.push("/search")}
+            />
+            <GlassIconButton
+              icon="bell"
+              size={42}
+              accessibilityLabel="Notifications"
+              onPress={() => setNotifOpen(true)}
+            />
+          </View>
+        </View>
+      </Animated.View>
+
+      <SampleToggle />
+
+      {/* Direct, clear Photo & Reel post actions for both Manthan & Saee */}
+      <Animated.View entering={enter(0)} style={{ marginBottom: 14 }}>
+        <View className="flex-row gap-2.5">
+          <GlassPill
+            accent
+            onPress={() => router.push("/memories/add?mode=photo")}
+            className="flex-1 min-h-[42px] gap-1.5 px-3 py-2"
+          >
+            <SymbolView {...symbolProps("photo")} size={14} tintColor={colors.rose} />
+            <Text className="text-[13px] font-semibold text-foreground">Post photo</Text>
+          </GlassPill>
+          <GlassPill
+            accent
+            onPress={() => router.push("/memories/add?mode=clip")}
+            className="flex-1 min-h-[42px] gap-1.5 px-3 py-2"
+          >
+            <SymbolView {...symbolProps("play.rectangle.fill")} size={14} tintColor={colors.rose} />
+            <Text className="text-[13px] font-semibold text-foreground">Post Reel</Text>
+          </GlassPill>
+        </View>
+      </Animated.View>
+
+      {/* 40px Glass Filter Pills — sized to sit cleanly on one single horizontal row */}
+      <Animated.View entering={enter(1)} style={{ marginBottom: 20 }}>
+        <View className="flex-row flex-wrap items-center" style={{ gap: 7 }}>
+          {FILTERS.map((item) => {
+            const active = filter === item.key;
+            return (
+              <GlassPill
+                key={item.key}
+                active={active}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  setFilter(item.key);
+                  if (item.key !== "collections") {
+                    setSelectedCollection(null);
+                    setSelectedLiveCollectionId(null);
+                  }
+                }}
+                style={active ? { borderColor: "#E86A92" } : undefined}
+                className="min-h-[36px] px-3 py-1.5"
+              >
+                {active ? (
+                  <LinearGradient
+                    colors={[...gradients.rosePeach]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                ) : null}
+                <Text
+                  className={`text-[12px] ${
+                    active ? "font-semibold text-[#FFF8F0]" : "font-medium text-muted-foreground"
+                  }`}
+                >
+                  {item.label}
+                </Text>
+              </GlassPill>
+            );
+          })}
+        </View>
+      </Animated.View>
+
+      {/* Private Reels / Clips glass strip */}
+      <Animated.View entering={enter(1)} style={{ marginBottom: 22 }}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            tick();
+            router.push("/memories/clips");
+          }}
+        >
+          <GlassSheet variant="accent" className="flex-row items-center justify-between px-4 py-3.5">
+            <View className="flex-1 flex-row items-center gap-3 pr-2">
+              <View className="h-10 w-10 items-center justify-center rounded-full bg-white/40">
+                <SymbolView {...symbolProps("play.fill")} size={17} tintColor={colors.rose} />
+              </View>
+              <View className="flex-1">
+                <Text className="text-[14.5px] font-semibold text-foreground">
+                  Clips feed (Reels)
+                </Text>
+                <Text className="text-[12.5px] text-muted-foreground" style={tabularNums}>
+                  {isLive
+                    ? liveClipsPaginated.results.length > 0
+                      ? `${liveClipsPaginated.results.length}${liveClipsPaginated.status === "CanLoadMore" ? "+" : ""} private clips · instant feed`
+                      : "Full-screen vertical feed of your own clips"
+                    : localManifest?.clips.length
+                      ? `${localManifest.clips.length} private clips · full-screen vertical feed`
+                      : "Full-screen vertical feed of your own clips"}
+                </Text>
+              </View>
+            </View>
+            <SymbolView {...symbolProps("chevron.right")} size={15} tintColor={colors.mutedForeground} />
+          </GlassSheet>
+        </Pressable>
+      </Animated.View>
+
+      {isLive ? (
+        filter === "collections" && !selectedLiveCollectionId ? (
+          (liveCollections ?? []).length === 0 ? (
+            <EmptyInvitation
+              title="No shelves yet"
+              message="Group ordinary Tuesdays, trips, or small moments into quiet shelves."
+              actionLabel="Add first memory"
+              onAction={() => router.push("/memories/add")}
+            />
+          ) : (
+            <View className="gap-3">
+              {(liveCollections ?? []).map((col, idx) => (
+                <Pressable
+                  key={col._id}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    tick();
+                    setSelectedLiveCollectionId(col._id);
+                  }}
+                >
+                  <GlassSheet className="flex-row items-center gap-4 p-3.5">
+                    <DuskPhotoFrame
+                      previewKey="memory"
+                      previewIndex={idx}
+                      style={{ width: 72, height: 72, borderRadius: 18 }}
+                    />
+                    <View className="flex-1 gap-1">
+                      <Text className="font-display text-[20px] text-foreground">{col.title}</Text>
+                      <Text className="text-[13px] capitalize text-muted-foreground">{col.kind}</Text>
+                    </View>
+                    <SymbolView
+                      {...symbolProps("chevron.right")}
+                      size={16}
+                      tintColor={colors.mutedForeground}
+                    />
+                  </GlassSheet>
+                </Pressable>
+              ))}
+            </View>
+          )
+        ) : (
+          <>
+            {selectedLiveCollectionId ? (
+              <View className="mb-3 flex-row items-center justify-between">
+                <Text className="font-display text-[20px] text-foreground">
+                  {collectionTitleById.get(selectedLiveCollectionId) ?? "Collection"}
+                </Text>
+                <QuietAction label="All shelves" onPress={() => setSelectedLiveCollectionId(null)} />
+              </View>
+            ) : null}
+
+            {liveList.length === 0 ? (
+              <EmptyInvitation
+                title="Nothing on this shelf yet"
+                message="Add a photo, short clip, or shared link card from today."
+                actionLabel="Add a memory"
+                onAction={() => router.push("/memories/add")}
+              />
+            ) : (
+              <View className="gap-4">
+                {liveList.map((item, idx) => {
+                  const draft = noteDrafts[item._id] ?? "";
+                  const imgUrl =
+                    (item.thumbR2Key && r2Urls[item.thumbR2Key]) ||
+                    (item.r2Key && r2Urls[item.r2Key]);
+                  const dateLabel = new Date(item.takenAt).toLocaleDateString([], {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  });
+                  const itemReactions = (
+                    "reactions" in item && Array.isArray(item.reactions) ? item.reactions : []
+                  ) as { userId: string; reaction: string }[];
+                  const itemComments = (
+                    "comments" in item && Array.isArray(item.comments) ? item.comments : []
+                  ) as { _id: string; authorId: string; body: string }[];
+                  const myReaction = itemReactions.find((r) => r.userId === live.userId)
+                    ?.reaction as WarmReaction | undefined;
+                  const collectionLabel =
+                    (item.collectionId && collectionTitleById.get(item.collectionId)) || "Memories";
+                  const addedByLabel =
+                    item.authorId === live.userId ? live.selfName : live.partnerName;
+
+                  return (
+                    <ExpandCard
+                      key={item._id}
+                      accessibilityLabel={`${item.title}, ${dateLabel}`}
+                      style={{ borderRadius: 24 }}
+                      face={
+                        <GlassSheet className="overflow-hidden p-0" style={{ padding: 0 }}>
+                          <View style={{ height: 240 }}>
+                            <DuskPhotoFrame
+                              source={imgUrl ? { uri: imgUrl } : null}
+                              previewKey="memory"
+                              previewIndex={idx}
+                              style={StyleSheet.absoluteFill}
+                            />
+                            <LinearGradient
+                              colors={[...gradients.scrimBottom]}
+                              locations={[0.35, 0.72, 1]}
+                              style={StyleSheet.absoluteFill}
+                            />
+                            {item.kind === "clip" ? (
+                              <View className="absolute left-3.5 top-3.5 flex-row items-center gap-1.5 rounded-full bg-black/45 px-3 py-1">
+                                <SymbolView
+                                  {...symbolProps("play.fill")}
+                                  size={12}
+                                  tintColor="#FFF8F0"
+                                />
+                                <Text className="text-[11.5px] font-medium text-[#FFF8F0]">Clip</Text>
+                              </View>
+                            ) : null}
+                            {item.isFavourite ? (
+                              <View className="absolute right-3.5 top-3.5 h-8 w-8 items-center justify-center rounded-full bg-black/45">
+                                <SymbolView
+                                  {...symbolProps("heart.fill")}
+                                  size={15}
+                                  tintColor={colors.roseGlow}
+                                />
+                              </View>
+                            ) : null}
+                            <View className="mt-auto p-4">
+                              <Text className="text-[11.5px] font-medium text-marigold" style={tabularNums}>
+                                {dateLabel}
+                                {item.placeLabel ? ` · ${item.placeLabel}` : ""}
+                              </Text>
+                              <Text className="font-display text-[22px] leading-7 text-[#FFF8F0]">
+                                {item.title}
+                              </Text>
+                              <Text numberOfLines={2} className="mt-0.5 text-[14px] leading-5 text-[#FFF8F0]/85">
+                                {item.caption}
+                              </Text>
+                            </View>
+                          </View>
+                        </GlassSheet>
+                      }
+                    >
+                      <View className="gap-5 px-5 pb-12 pt-2">
+                        <View className="flex-row flex-wrap items-center justify-between gap-2">
+                          <Text className="text-[13px] text-muted-foreground">
+                            Kept in {collectionLabel} · by {addedByLabel}
+                          </Text>
+                          <View className="flex-row gap-2">
+                            <QuietAction
+                              label={item.isFavourite ? "Favourited" : "Favourite"}
+                              icon={item.isFavourite ? "heart.fill" : "heart"}
+                              onPress={() => {
+                                if (!live.spaceId) return;
+                                void toggleFavLive({
+                                  spaceId: live.spaceId,
+                                  memoryId: item._id,
+                                }).catch(() => {});
+                              }}
+                            />
+                            <QuietAction
+                              label="Send to Chat"
+                              icon="paperplane"
+                              onPress={() => {
+                                if (!live.spaceId || !live.actions.sendMessage) return;
+                                success();
+                                void live.actions
+                                  .sendMessage({
+                                    spaceId: live.spaceId,
+                                    clientId: `mem-${item._id}-${Date.now()}`,
+                                    type: "rich_card",
+                                    body: `Shared memory: ${item.title}`,
+                                    cardRef: {
+                                      kind: "memory",
+                                      title: item.title,
+                                      subtitle: dateLabel,
+                                      route: "/(tabs)/memories",
+                                    },
+                                  })
+                                  .catch(() => {});
+                                router.push("/(tabs)/chat");
+                              }}
+                            />
+                          </View>
+                        </View>
+
+                        <View className="gap-2">
+                          <Text className="text-[13px] text-muted-foreground">Leave a warm feeling</Text>
+                          <WarmReactionBar
+                            selected={myReaction}
+                            onSelect={(r) => {
+                              if (!live.spaceId) return;
+                              void reactLive({
+                                spaceId: live.spaceId,
+                                memoryId: item._id,
+                                reaction: r,
+                              }).catch(() => {});
+                            }}
+                          />
+                        </View>
+
+                        {itemComments.map((c) => (
+                          <GlassSheet key={c._id} variant="subtle" className="p-4" style={{ borderRadius: 16 }}>
+                            <Text className="mb-1 text-[12px] font-semibold text-marigold">
+                              {c.authorId === live.userId ? live.selfName : live.partnerName}
+                            </Text>
+                            <Text className="text-[15px] leading-6 text-foreground">{c.body}</Text>
+                          </GlassSheet>
+                        ))}
+
+                        <View className="gap-2">
+                          <SoftInput
+                            value={draft}
+                            onChangeText={(text) =>
+                              setNoteDrafts((prev) => ({ ...prev, [item._id]: text }))
+                            }
+                            placeholder="Leave a quiet note on this memory..."
+                          />
+                          {draft.trim() ? (
+                            <QuietAction
+                              label="Save note"
+                              icon="checkmark.circle"
+                              onPress={() => {
+                                if (!live.spaceId) return;
+                                success();
+                                void addNoteLive({
+                                  spaceId: live.spaceId,
+                                  memoryId: item._id,
+                                  body: draft,
+                                }).catch(() => {});
+                                setNoteDrafts((prev) => ({ ...prev, [item._id]: "" }));
+                              }}
+                            />
+                          ) : null}
+                        </View>
+                      </View>
+                    </ExpandCard>
+                  );
+                })}
+                {filter !== "on_this_day" && liveMemoriesPaginated.status === "CanLoadMore" ? (
+                  <QuietAction
+                    label="Load earlier memories"
+                    onPress={() => liveMemoriesPaginated.loadMore(20)}
+                  />
+                ) : null}
+              </View>
+            )}
+          </>
+        )
+      ) : filter === "collections" && !selectedCollection ? (
+        sampleCollections.length === 0 ? (
+          <EmptyInvitation
+            title="No shelves yet"
+            message="Group ordinary Tuesdays, trips, or small moments into quiet shelves."
+            actionLabel="Add first memory"
+            onAction={() => router.push("/memories/add")}
+          />
+        ) : (
+          <View className="gap-3">
+            {sampleCollections.map(([name, items], idx) => (
+              <Pressable
+                key={name}
+                accessibilityRole="button"
+                onPress={() => {
+                  tick();
+                  setSelectedCollection(name);
+                }}
+              >
+                <GlassSheet className="flex-row items-center gap-4 p-3.5">
+                  <DuskPhotoFrame
+                    source={items[0].thumbUri ? { uri: items[0].thumbUri } : null}
+                    previewKey="memory"
+                    previewIndex={items[0].previewIndex ?? idx}
+                    blurDataUrl={items[0].blurDataUrl}
+                    style={{ width: 72, height: 72, borderRadius: 18 }}
+                  />
+                  <View className="flex-1 gap-1">
+                    <Text className="font-display text-[20px] text-foreground">{name}</Text>
+                    <Text className="text-[13px] text-muted-foreground" style={tabularNums}>
+                      {items.length} {items.length === 1 ? "moment" : "moments"}
+                    </Text>
+                  </View>
+                  <SymbolView
+                    {...symbolProps("chevron.right")}
+                    size={16}
+                    tintColor={colors.mutedForeground}
+                  />
+                </GlassSheet>
+              </Pressable>
+            ))}
+          </View>
+        )
+      ) : (
+        <>
+          {selectedCollection ? (
+            <View className="mb-3 flex-row items-center justify-between">
+              <Text className="font-display text-[20px] text-foreground">{selectedCollection}</Text>
+              <QuietAction label="All shelves" onPress={() => setSelectedCollection(null)} />
+            </View>
+          ) : null}
+
+          {sampleFiltered.length === 0 ? (
+            <EmptyInvitation
+              title="Nothing on this shelf yet"
+              message="Add a photo, short clip, or shared link card from today."
+              actionLabel="Add a memory"
+              onAction={() => router.push("/memories/add")}
+            />
+          ) : viewMode === "grid" ? (
+            <View className="gap-4">
+              {/* Hero On-This-Day Feature Card (Blush Ivory Board 03) */}
+              {sampleFiltered[0] ? (
+                <GlassSheet className="overflow-hidden p-0" style={{ padding: 0, borderRadius: 26 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      tick();
+                      setLightboxIdx(0);
+                    }}
+                    className="overflow-hidden active:scale-[0.99]"
+                    style={{ height: 220 }}
+                  >
+                    <DuskPhotoFrame
+                      source={sampleFiltered[0].localUri ? { uri: sampleFiltered[0].localUri } : null}
+                      previewKey="memory"
+                      previewIndex={sampleFiltered[0].previewIndex}
+                      blurDataUrl={sampleFiltered[0].blurDataUrl}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    <LinearGradient
+                      colors={["rgba(27,12,32,0.08)", "rgba(27,12,32,0.12)", "rgba(27,12,32,0.68)"]}
+                      locations={[0, 0.52, 1]}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    <View className="flex-1 justify-between p-3.5">
+                      <View
+                        className="self-start rounded-full px-3 py-1.5"
+                        style={{
+                          backgroundColor: "rgba(255,248,240,0.88)",
+                          borderWidth: 1,
+                          borderColor: "rgba(255,255,255,0.96)",
+                        }}
+                      >
+                        <Text className="text-[11.5px] font-semibold text-[#3D1E3A]">
+                          ✦ On This Day
+                        </Text>
+                      </View>
+                      <View className="flex-row items-center justify-between gap-2">
+                        <View
+                          className="rounded-full px-3 py-1"
+                          style={{ backgroundColor: "rgba(27,12,32,0.48)" }}
+                        >
+                          <Text className="text-[11.5px] font-medium text-[#FFF8F0]" style={tabularNums}>
+                            ♡ {sampleFiltered[0].dateLabel} · {sampleFiltered[0].collection}
+                          </Text>
+                        </View>
+                        <View
+                          className="flex-row items-center gap-1 rounded-full px-2.5 py-1"
+                          style={{ backgroundColor: "rgba(255,248,240,0.9)" }}
+                        >
+                          <SymbolView
+                            {...symbolProps(sampleFiltered[0].isFavourite ? "heart.fill" : "heart")}
+                            size={12}
+                            tintColor="#E86A92"
+                          />
+                          <Text className="text-[11px] font-semibold text-[#3D1E3A]">
+                            {sampleFiltered[0].isFavourite ? "Loved" : "Save"}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      tick();
+                      setLightboxIdx(0);
+                    }}
+                    className="flex-row items-center justify-between px-4 py-3.5"
+                  >
+                    <View className="flex-1 pr-3">
+                      <Text className="font-display text-[21px] leading-7 text-foreground">
+                        {sampleFiltered[0].title}
+                      </Text>
+                      <Text className="mt-0.5 text-[13px] text-muted-foreground" numberOfLines={1}>
+                        {sampleFiltered[0].caption}
+                      </Text>
+                    </View>
+                    <View className="h-9 w-9 items-center justify-center rounded-full bg-muted/60">
+                      <SymbolView {...symbolProps("arrow.right")} size={14} tintColor={colors.foreground} />
+                    </View>
+                  </Pressable>
+                </GlassSheet>
+              ) : null}
+
+              <View className="flex-row items-baseline justify-between pt-1">
+                <View className="flex-row items-baseline gap-2.5">
+                  <Text className="font-display text-[22px] text-foreground">This Month</Text>
+                  <Text className="text-[12.5px] font-medium text-muted-foreground" style={tabularNums}>
+                    {sampleFiltered.length} moments
+                  </Text>
+                </View>
+                <Pressable onPress={() => setViewMode("timeline")} accessibilityRole="button">
+                  <Text className="text-[12.5px] font-medium text-muted-foreground">
+                    Timeline ›
+                  </Text>
+                </Pressable>
+              </View>
+
+              {/* Instagram-grade 3-column rounded 16px tile grid */}
+              <View className="flex-row flex-wrap">
+                {sampleFiltered.map((item, idx) => (
+                  <View key={item.id} style={{ width: "33.333%", padding: 3.5 }}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        tick();
+                        setLightboxIdx(idx);
+                      }}
+                      className="overflow-hidden active:scale-[0.97]"
+                      style={{
+                        aspectRatio: 0.88,
+                        borderRadius: 14,
+                        borderWidth: 1,
+                        borderColor: dark ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.85)",
+                      }}
+                    >
+                      <DuskPhotoFrame
+                        source={item.thumbUri ? { uri: item.thumbUri } : null}
+                        previewKey="memory"
+                        previewIndex={item.previewIndex}
+                        blurDataUrl={item.blurDataUrl}
+                        style={StyleSheet.absoluteFill}
+                      />
+                      {item.isFavourite ? (
+                        <View className="absolute right-2 top-2 h-6 w-6 items-center justify-center rounded-full bg-black/45">
+                          <SymbolView {...symbolProps("heart.fill")} size={11} tintColor={colors.roseGlow} />
+                        </View>
+                      ) : null}
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : (
+            <View className="gap-4">
+              {sampleFiltered.map((item) => {
+                const draft = noteDrafts[item.id] ?? "";
+                return (
+                  <ExpandCard
+                    key={item.id}
+                    accessibilityLabel={`${item.title}, ${item.dateLabel}`}
+                    style={{ borderRadius: 24 }}
+                    face={
+                      <GlassSheet className="overflow-hidden p-0" style={{ padding: 0 }}>
+                        <View style={{ height: 240 }}>
+                          <DuskPhotoFrame
+                            source={item.localUri ? { uri: item.localUri } : null}
+                            previewKey="memory"
+                            previewIndex={item.previewIndex}
+                            blurDataUrl={item.blurDataUrl}
+                            style={StyleSheet.absoluteFill}
+                          />
+                          <LinearGradient
+                            colors={[...gradients.scrimBottom]}
+                            locations={[0.35, 0.72, 1]}
+                            style={StyleSheet.absoluteFill}
+                          />
+                          {item.isFavourite ? (
+                            <View className="absolute right-3.5 top-3.5 h-8 w-8 items-center justify-center rounded-full bg-black/45">
+                              <SymbolView {...symbolProps("heart.fill")} size={15} tintColor={colors.roseGlow} />
+                            </View>
+                          ) : null}
+                          <View className="mt-auto p-5">
+                            <Text className="text-[11.5px] font-medium text-marigold" style={tabularNums}>
+                              {item.dateLabel}
+                              {item.placeLabel ? ` · ${item.placeLabel}` : ""}
+                            </Text>
+                            <Text className="font-display text-[22px] leading-7 text-[#FFF8F0]">
+                              {item.title}
+                            </Text>
+                            <Text className="text-[14px] leading-5 text-[#FFF8F0]/85">
+                              {item.caption}
+                            </Text>
+                          </View>
+                        </View>
+                      </GlassSheet>
+                    }
+                  >
+                    <View className="gap-5 px-5 pb-12 pt-2">
+                      <View className="flex-row flex-wrap items-center justify-between gap-2">
+                        <Text className="text-[13px] text-muted-foreground">
+                          Kept in {item.collection} · by {item.addedBy}
+                        </Text>
+                        <View className="flex-row gap-2">
+                          <QuietAction
+                            label={item.isFavourite ? "Favourited" : "Favourite"}
+                            icon={item.isFavourite ? "heart.fill" : "heart"}
+                            onPress={() => toggleMemoryFavourite(item.id)}
+                          />
+                          <QuietAction
+                            label="Send to Chat"
+                            icon="paperplane"
+                            onPress={() => {
+                              success();
+                              sendChatMessage({
+                                type: "rich_card",
+                                body: `Shared memory: ${item.title}`,
+                                richCard: {
+                                  kind: "memory",
+                                  title: item.title,
+                                  subtitle: item.dateLabel,
+                                  route: "/(tabs)/memories",
+                                  imageKey: item.imageKey,
+                                },
+                              });
+                              router.push("/(tabs)/chat");
+                            }}
+                          />
+                        </View>
+                      </View>
+
+                      <View className="gap-2">
+                        <Text className="text-[13px] text-muted-foreground">Leave a warm feeling</Text>
+                        <WarmReactionBar
+                          selected={item.reaction}
+                          onSelect={(r) => reactToMemory(item.id, r)}
+                        />
+                      </View>
+
+                      <View className="gap-2">
+                        <SoftInput
+                          value={draft}
+                          onChangeText={(text) =>
+                            setNoteDrafts((prev) => ({ ...prev, [item.id]: text }))
+                          }
+                          placeholder="Leave a quiet note on this memory..."
+                        />
+                        {draft.trim() ? (
+                          <QuietAction
+                            label="Save note"
+                            icon="checkmark.circle"
+                            onPress={() => {
+                              success();
+                              addMemoryNote(item.id, draft);
+                              setNoteDrafts((prev) => ({ ...prev, [item.id]: "" }));
+                            }}
+                          />
+                        ) : null}
+                      </View>
+                    </View>
+                  </ExpandCard>
+                );
+              })}
+            </View>
+          )}
+        </>
+      )}
+
+      {/* Pipeline & import */}
+      <SectionHeading title="Pipeline & import" />
+      <View className="gap-3">
+        <UsCard className="flex-row items-center justify-between gap-3">
+          <View className="flex-1 pr-2">
+            <Text className="font-display text-[18px] text-foreground">Share-sheet import</Text>
+            <Text className="text-[13px] leading-5 text-muted-foreground">
+              Save a reel, song, or link as a clean card with a note.
+            </Text>
+          </View>
+          <QuietAction label="Import" icon="square.and.arrow.down" onPress={() => router.push("/import")} />
+        </UsCard>
+        <UsCard className="flex-row items-center justify-between gap-3">
+          <View className="flex-1 pr-2">
+            <Text className="font-display text-[18px] text-foreground">Upload queue</Text>
+            <Text className="text-[13px] leading-5 text-muted-foreground">
+              Resumable photo and clip uploads
+            </Text>
+          </View>
+          <QuietAction label="View" icon="icloud.and.arrow.up" onPress={() => router.push("/memories/upload-queue")} />
+        </UsCard>
+      </View>
+
+      {/* Immersive Lightbox Viewer Modal */}
+      <Modal
+        visible={Boolean(activeLightboxSample)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLightboxIdx(null)}
+      >
+        {activeLightboxSample && lightboxIdx !== null ? (
+          <View className="flex-1 bg-[#160A1E]">
+            <Pressable
+              className="flex-1"
+              onPress={() => {
+                const now = Date.now();
+                if (now - lastTapRef.current < 280) {
+                  impact();
+                  setLightboxHeart((k) => k + 1);
+                  lastTapRef.current = 0;
+                  return;
+                }
+                lastTapRef.current = now;
+              }}
+            >
+              <DuskPhotoFrame
+                source={activeLightboxSample.localUri ? { uri: activeLightboxSample.localUri } : null}
+                previewKey="memory"
+                previewIndex={activeLightboxSample.previewIndex}
+                blurDataUrl={activeLightboxSample.blurDataUrl}
+                style={StyleSheet.absoluteFill}
+              />
+              <HeartBurstOverlay triggerKey={lightboxHeart} />
+            </Pressable>
+
+            <View
+              className="absolute left-4 right-4 flex-row items-center justify-between"
+              style={{ top: insets.top + 12 }}
+            >
+              <GlassPill onPress={() => setLightboxIdx(null)}>
+                <Text className="text-[13px] font-semibold text-[#FFF8F0]">Close</Text>
+              </GlassPill>
+              <Text className="text-[12px] font-medium text-[#FFF8F0]" style={tabularNums}>
+                {lightboxIdx + 1} / {sampleFiltered.length}
+              </Text>
+              <View className="flex-row gap-2">
+                <GlassPill
+                  onPress={() =>
+                    setLightboxIdx(
+                      (lightboxIdx - 1 + sampleFiltered.length) % sampleFiltered.length,
+                    )
+                  }
+                >
+                  <SymbolView {...symbolProps("chevron.left")} size={14} tintColor="#FFF8F0" />
+                </GlassPill>
+                <GlassPill
+                  onPress={() =>
+                    setLightboxIdx((lightboxIdx + 1) % sampleFiltered.length)
+                  }
+                >
+                  <SymbolView {...symbolProps("chevron.right")} size={14} tintColor="#FFF8F0" />
+                </GlassPill>
+              </View>
+            </View>
+
+            <View
+              className="absolute bottom-0 left-0 right-0 p-5"
+              style={{ paddingBottom: Math.max(20, insets.bottom + 12) }}
+            >
+              <GlassSheet className="p-4">
+                <Text className="text-[11px] font-semibold tracking-[1.4px] text-marigold" style={tabularNums}>
+                  {activeLightboxSample.collection.toUpperCase()} · {activeLightboxSample.dateLabel.toUpperCase()}
+                </Text>
+                <Text className="mt-1 font-display text-[22px] text-[#FFF8F0]">
+                  {activeLightboxSample.title}
+                </Text>
+                <Text className="mt-1 text-[14px] text-[#FFF8F0]/85">
+                  {activeLightboxSample.caption}
+                </Text>
+              </GlassSheet>
+            </View>
+          </View>
+        ) : null}
+      </Modal>
+
+      <NotificationPopover visible={notifOpen} onClose={() => setNotifOpen(false)} />
+    </PaperPage>
+  );
+}

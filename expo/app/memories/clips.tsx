@@ -1,0 +1,575 @@
+import { useMutation, usePaginatedQuery } from "convex/react";
+import { Image } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
+import { useRouter } from "expo-router";
+import { SymbolView } from "expo-symbols";
+import { useVideoPlayer, VideoView } from "expo-video";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  FlatList,
+  Modal,
+  Platform,
+  Pressable,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import {
+  DuskPhotoFrame,
+  GlassPill,
+  GlassSheet,
+  HeartBurstOverlay,
+} from "@/components/ui/LiquidGlass";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import {
+  localMediaUrl,
+  useLocalPreviewManifest,
+} from "@/features/local-preview-media";
+import {
+  AppBack,
+  EmptyInvitation,
+  PairMark,
+  QuietAction,
+  SoftInput,
+  WarmReactionBar,
+} from "@/features/shared";
+import { useDemo } from "@/lib/demo-store";
+import { impact, success, tick } from "@/lib/haptics";
+import { symbolProps } from "@/lib/symbols";
+import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
+import { useLiveUs } from "@/lib/useLiveUs";
+import { useR2Urls } from "@/lib/useR2Urls";
+
+function ClipVideoPlayer({
+  videoUrl,
+  posterUrl,
+  paused,
+  muted,
+}: {
+  videoUrl: string;
+  posterUrl?: string;
+  paused: boolean;
+  muted: boolean;
+}) {
+  const player = useVideoPlayer(videoUrl, (p) => {
+    p.loop = true;
+    p.muted = muted;
+    if (!paused) p.play();
+  });
+
+  useEffect(() => {
+    player.muted = muted;
+  }, [muted, player]);
+
+  useEffect(() => {
+    if (paused) player.pause();
+    else player.play();
+  }, [paused, player]);
+
+  return (
+    <>
+      {posterUrl ? (
+        <Image
+          source={{ uri: posterUrl }}
+          contentFit="cover"
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+        />
+      ) : null}
+      <VideoView
+        player={player}
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+        contentFit="cover"
+        nativeControls={false}
+      />
+    </>
+  );
+}
+
+export default function ClipsFeedScreen() {
+  const router = useRouter();
+  const colors = useThemeColors();
+  const dark = useAppColorScheme() === "dark";
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const live = useLiveUs();
+  const isLive = live.isLive;
+  const localManifest = useLocalPreviewManifest();
+  const { state, reactToMemory, addClipComment, toggleMemoryFavourite, sendChatMessage } =
+    useDemo();
+
+  const liveClipsPaginated = usePaginatedQuery(
+    api.memories.listClips,
+    live.spaceId ? { spaceId: live.spaceId } : "skip",
+    { initialNumItems: 15 },
+  );
+  const addClipCommentLive = useMutation(api.memories.addClipComment);
+
+  const signedUrls = useR2Urls(
+    live.spaceId,
+    useMemo(
+      () => (isLive ? liveClipsPaginated.results.flatMap((c) => [c.posterR2Key, c.r2Key]) : []),
+      [isLive, liveClipsPaginated.results],
+    ),
+  );
+
+  const [pausedId, setPausedId] = useState<string | null>(null);
+  const [soundOn, setSoundOn] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [commentTargetId, setCommentTargetId] = useState<string | null>(null);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [sharedToast, setSharedToast] = useState<string | null>(null);
+  const [burstMap, setBurstMap] = useState<Record<string, number>>({});
+  const lastTapRef = useRef<Record<string, number>>({});
+
+  const clipsList = useMemo(() => {
+    if (isLive) {
+      return liveClipsPaginated.results.map((c) => ({
+        id: c._id as string,
+        title: c.caption || "Clip moment",
+        caption: c.caption,
+        addedBy: c.authorId === live.userId ? live.selfName : live.partnerName,
+        dateLabel: new Date(c.createdAt).toLocaleDateString([], { month: "short", day: "numeric" }),
+        durationLabel: `0:${String(Math.round(c.durationSec)).padStart(2, "0")}`,
+        collection: "Clips",
+        tags: c.tags,
+        videoUrl: signedUrls[c.r2Key],
+        posterUrl: signedUrls[c.posterR2Key],
+        blurDataUrl: undefined as string | undefined,
+        clipComments: c.comments.map((cm) => ({
+          id: cm._id as string,
+          author: cm.authorId === live.userId ? live.selfName : live.partnerName,
+          text: cm.body,
+          timeLabel: new Date(cm.createdAt).toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit",
+          }),
+        })),
+        isLiveItem: true,
+        imageKey: "memory" as const,
+        isFavourite: false,
+        reaction: undefined,
+      }));
+    }
+
+    const userClips = state.memories
+      .filter((m) => m.isClip)
+      .map((m) => ({
+        ...m,
+        videoUrl: m.localVideoUri,
+        posterUrl: m.localPosterUri ?? m.localPhotoUri,
+        blurDataUrl: undefined as string | undefined,
+        isLiveItem: false,
+      }));
+
+    if (localManifest && localManifest.clips.length > 0) {
+      const archiveClips = localManifest.clips.map((c, idx) => ({
+        id: c.id,
+        title: idx === 0 ? "Just the two of us" : c.caption,
+        caption: c.caption,
+        addedBy: (idx % 2 === 0 ? "Manthan" : "Saee") as "Manthan" | "Saee",
+        dateLabel: new Date(c.capturedAt).toLocaleDateString([], { month: "short", day: "numeric" }),
+        durationLabel: `0:${String(Math.max(1, c.durationSec)).padStart(2, "0")}`,
+        collection: "Our Clips",
+        tags: ["us", "reels"],
+        videoUrl: localMediaUrl(c.clipRel) ?? undefined,
+        posterUrl: localMediaUrl(c.posterRel) ?? undefined,
+        blurDataUrl: c.blurDataUrl,
+        clipComments: [],
+        isLiveItem: false,
+        imageKey: "memory" as const,
+        isFavourite: idx === 0,
+        reaction: undefined,
+      }));
+      return [...userClips, ...archiveClips];
+    }
+
+    return userClips;
+  }, [
+    isLive,
+    live.partnerName,
+    live.selfName,
+    live.userId,
+    liveClipsPaginated.results,
+    localManifest,
+    signedUrls,
+    state.memories,
+  ]);
+
+  const pageHeight = Math.max(540, windowHeight);
+
+  if (clipsList.length === 0) {
+    return (
+      <View className="flex-1 bg-background px-5" style={{ paddingTop: insets.top + 16 }}>
+        <AppBack />
+        <EmptyInvitation
+          title="Your first clip belongs here"
+          message="Short vertical clips from just the two of you — chronological, private, and free of any algorithm."
+          actionLabel="Post a Reel"
+          onAction={() => router.push("/memories/add?mode=clip")}
+        />
+      </View>
+    );
+  }
+
+  const activeCommentClip = clipsList.find((c) => c.id === commentTargetId);
+
+  return (
+    <View className="flex-1 bg-[#160A1E]">
+      {/* Top frosted controls */}
+      <View
+        pointerEvents="box-none"
+        className="absolute left-0 right-0 z-20 px-4"
+        style={{ top: insets.top + 10 }}
+      >
+        <View className="flex-row items-center justify-between">
+          <View className="flex-row items-center gap-2">
+            <GlassPill onPress={() => router.back()} className="min-h-[38px] gap-1.5 px-3.5 py-1.5">
+              <SymbolView {...symbolProps("chevron.left")} size={15} tintColor="#FFF8F0" />
+              <Text className="text-[13.5px] font-semibold text-[#FFF8F0]">Clips</Text>
+            </GlassPill>
+            <View
+              className="rounded-full px-2.5 py-1"
+              style={{ backgroundColor: "rgba(255,248,240,0.16)" }}
+            >
+              <Text className="text-[11px] font-semibold text-[#FFE3C7]">For You ♡</Text>
+            </View>
+          </View>
+
+          <View className="flex-row items-center gap-2">
+            <GlassPill
+              onPress={() => setSoundOn((v) => !v)}
+              className="h-10 w-10 px-0 py-0"
+            >
+              <SymbolView
+                {...symbolProps(soundOn ? "speaker.wave.2.fill" : "speaker.slash.fill")}
+                size={16}
+                tintColor="#FFF8F0"
+              />
+            </GlassPill>
+            <GlassPill
+              accent
+              onPress={() => router.push("/memories/add?mode=clip")}
+              className="min-h-[38px] gap-1.5 px-3.5 py-1.5"
+            >
+              <SymbolView {...symbolProps("plus")} size={14} tintColor="#FFF8F0" />
+              <Text className="text-[12.5px] font-semibold text-[#FFF8F0]">Post Reel</Text>
+            </GlassPill>
+          </View>
+        </View>
+      </View>
+
+      {sharedToast ? (
+        <View className="absolute left-5 right-5 z-30 items-center" style={{ top: insets.top + 66 }}>
+          <GlassSheet variant="elevated" className="px-4 py-2" style={{ borderRadius: 18 }}>
+            <Text className="text-center text-[13px] font-medium text-foreground">{sharedToast}</Text>
+          </GlassSheet>
+        </View>
+      ) : null}
+
+      <FlatList
+        data={[...clipsList, { id: "__end__", isEndCard: true } as unknown as (typeof clipsList)[number]]}
+        keyExtractor={(item) => item.id}
+        pagingEnabled
+        showsVerticalScrollIndicator={false}
+        decelerationRate="fast"
+        onMomentumScrollEnd={(e) => {
+          const idx = Math.round(e.nativeEvent.contentOffset.y / pageHeight);
+          setActiveIndex(Math.max(0, idx));
+        }}
+        renderItem={({ item, index }) => {
+          if ((item as unknown as { isEndCard?: boolean }).isEndCard) {
+            return (
+              <View
+                style={{ height: pageHeight }}
+                className="items-center justify-center bg-[#160A1E] px-8"
+              >
+                <PairMark size={52} />
+                <Text className="mt-5 text-center font-display text-[26px] leading-8 text-[#FFF8F0]">
+                  You’re all caught up — go make a memory.
+                </Text>
+                <Text className="mt-2 text-center text-[15px] leading-6 text-[#C9A9BA]">
+                  Strictly chronological. No strangers, no infinite feed, no view counts.
+                </Text>
+                <View className="mt-6 flex-row gap-3">
+                  <QuietAction
+                    label="Post a Reel"
+                    icon="plus"
+                    onPress={() => router.push("/memories/add?mode=clip")}
+                  />
+                  <QuietAction
+                    label="Back to Memories"
+                    icon="photo.on.rectangle"
+                    onPress={() => router.back()}
+                  />
+                </View>
+              </View>
+            );
+          }
+
+          const isPaused = pausedId === item.id || index !== activeIndex;
+          return (
+            <Pressable
+              onPress={() => {
+                const now = Date.now();
+                const last = lastTapRef.current[item.id] ?? 0;
+                if (now - last < 280) {
+                  impact();
+                  setBurstMap((p) => ({ ...p, [item.id]: (p[item.id] ?? 0) + 1 }));
+                  if (!item.isLiveItem) toggleMemoryFavourite(item.id);
+                  lastTapRef.current[item.id] = 0;
+                  return;
+                }
+                lastTapRef.current[item.id] = now;
+                tick();
+                setPausedId(pausedId === item.id ? null : item.id);
+              }}
+              style={{ height: pageHeight }}
+              className="relative justify-end bg-[#160A1E]"
+            >
+              {item.videoUrl ? (
+                <ClipVideoPlayer
+                  videoUrl={item.videoUrl}
+                  posterUrl={item.posterUrl}
+                  paused={isPaused}
+                  muted={!soundOn}
+                />
+              ) : (
+                <DuskPhotoFrame
+                  source={item.posterUrl ? { uri: item.posterUrl } : null}
+                  previewKey={item.imageKey}
+                  previewIndex={index}
+                  blurDataUrl={item.blurDataUrl}
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+                />
+              )}
+
+              {/* Top & bottom cinematic gradient scrims */}
+              <LinearGradient
+                colors={[...gradients.scrimTop]}
+                style={{ position: "absolute", top: 0, left: 0, right: 0, height: 160 }}
+              />
+              <LinearGradient
+                colors={[...gradients.scrimBottom]}
+                locations={[0, 0.45, 1]}
+                style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 320 }}
+              />
+
+              <HeartBurstOverlay triggerKey={burstMap[item.id] ?? 0} />
+
+              <View
+                className="px-5 pt-16"
+                style={{ paddingBottom: Math.max(30, insets.bottom + 18) }}
+              >
+                <View className="flex-row items-end justify-between gap-4">
+                  <View className="flex-1 gap-1.5">
+                    <Text className="text-[11px] font-semibold tracking-[1.4px] text-marigold" style={tabularNums}>
+                      {item.addedBy.toUpperCase()} · {item.dateLabel.toUpperCase()} ·{" "}
+                      {item.durationLabel ?? "0:12"}
+                    </Text>
+                    <Text className="font-display text-[25px] leading-8 text-[#FFF8F0]">
+                      {item.title}
+                    </Text>
+                    <Text className="text-[15px] leading-6 text-[#FFF8F0]/85">{item.caption}</Text>
+                    {!item.isLiveItem ? (
+                      <View className="pt-2">
+                        <WarmReactionBar
+                          selected={item.reaction}
+                          onSelect={(r) => reactToMemory(item.id, r)}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+
+                  {/* Floating Liquid Glass Action Rail */}
+                  <View className="items-center gap-3">
+                    <GlassPill
+                      onPress={() => {
+                        impact();
+                        setBurstMap((p) => ({ ...p, [item.id]: (p[item.id] ?? 0) + 1 }));
+                        if (!item.isLiveItem) toggleMemoryFavourite(item.id);
+                      }}
+                      className="h-12 w-12 px-0 py-0"
+                    >
+                      <SymbolView
+                        {...symbolProps(item.isFavourite ? "heart.fill" : "heart")}
+                        size={20}
+                        tintColor={item.isFavourite ? colors.roseGlow : "#FFF8F0"}
+                      />
+                    </GlassPill>
+
+                    <GlassPill
+                      onPress={() => setCommentTargetId(item.id)}
+                      className="h-12 w-12 px-0 py-0"
+                    >
+                      <SymbolView {...symbolProps("bubble.fill")} size={18} tintColor="#FFF8F0" />
+                    </GlassPill>
+                    {(item.clipComments?.length ?? 0) > 0 ? (
+                      <Text className="-mt-2 text-[11px] font-semibold text-[#FFF8F0]" style={tabularNums}>
+                        {item.clipComments?.length}
+                      </Text>
+                    ) : null}
+
+                    <GlassPill
+                      onPress={() => {
+                        success();
+                        if (item.isLiveItem && live.spaceId && live.actions.sendMessage) {
+                          void live.actions
+                            .sendMessage({
+                              spaceId: live.spaceId,
+                              clientId: `clip-${item.id}-${Date.now()}`,
+                              type: "rich_card",
+                              body: `Shared clip: ${item.title}`,
+                              cardRef: {
+                                kind: "clip",
+                                title: item.title,
+                                subtitle: item.durationLabel ?? "Clip",
+                                route: "/memories/clips",
+                              },
+                            })
+                            .catch(() => {});
+                        } else {
+                          sendChatMessage({
+                            type: "rich_card",
+                            body: `Shared clip: ${item.title}`,
+                            richCard: {
+                              kind: "clip",
+                              title: item.title,
+                              subtitle: `${item.durationLabel ?? "0:12"} · ${item.collection}`,
+                              route: "/memories/clips",
+                              imageKey: item.imageKey,
+                            },
+                          });
+                        }
+                        setSharedToast("Sent clip card to Chat");
+                        setTimeout(() => setSharedToast(null), 2200);
+                      }}
+                      className="h-12 w-12 px-0 py-0"
+                    >
+                      <SymbolView {...symbolProps("paperplane.fill")} size={18} tintColor="#FFF8F0" />
+                    </GlassPill>
+
+                    <GlassPill
+                      onPress={() => {
+                        tick();
+                        if (!item.isLiveItem) toggleMemoryFavourite(item.id);
+                        setSharedToast(item.isFavourite ? "Removed from Loved" : "Saved to Memories");
+                        setTimeout(() => setSharedToast(null), 2000);
+                      }}
+                      className="h-12 w-12 px-0 py-0"
+                    >
+                      <SymbolView
+                        {...symbolProps(item.isFavourite ? "bookmark.fill" : "bookmark")}
+                        size={18}
+                        tintColor={item.isFavourite ? colors.marigoldGlow : "#FFF8F0"}
+                      />
+                    </GlassPill>
+                  </View>
+                </View>
+
+                {pausedId === item.id ? (
+                  <Text className="mt-3 text-[12px] font-medium text-[#FFF8F0]/80">
+                    Paused · tap anywhere to resume
+                  </Text>
+                ) : null}
+
+                {/* Bottom progress hairline */}
+                <View className="mt-3 flex-row gap-1">
+                  {clipsList.slice(0, 12).map((c, segIdx) => (
+                    <View
+                      key={c.id}
+                      className="h-[2.5px] flex-1 rounded-full"
+                      style={{
+                        backgroundColor:
+                          segIdx === activeIndex ? colors.roseGlow : "rgba(255,255,255,0.28)",
+                      }}
+                    />
+                  ))}
+                </View>
+              </View>
+            </Pressable>
+          );
+        }}
+      />
+
+      {/* 32px Glass Comment Drawer */}
+      <Modal
+        visible={Boolean(activeCommentClip)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCommentTargetId(null)}
+      >
+        <Pressable
+          className="flex-1 justify-end bg-black/50"
+          onPress={() => setCommentTargetId(null)}
+        >
+          <Pressable onPress={(e) => e.stopPropagation()}>
+            <View
+              className="gap-3 px-5 pt-3"
+              style={{
+                backgroundColor: dark ? "#22102C" : "#FFF8F0",
+                borderTopLeftRadius: 32,
+                borderTopRightRadius: 32,
+                borderTopWidth: 1.5,
+                borderTopColor: dark ? "rgba(255,217,226,0.25)" : "rgba(255,255,255,0.95)",
+                paddingBottom: Math.max(24, insets.bottom + 14),
+                ...(Platform.OS === "web"
+                  ? ({ backdropFilter: "blur(26px)", WebkitBackdropFilter: "blur(26px)" } as object)
+                  : null),
+              }}
+            >
+              <View
+                className="mb-1 h-1 w-10 self-center rounded-full"
+                style={{ backgroundColor: dark ? "rgba(255,255,255,0.28)" : "rgba(61,30,58,0.18)" }}
+              />
+              <Text className="font-display text-[22px] text-foreground">Notes on this clip</Text>
+              {(activeCommentClip?.clipComments ?? []).length === 0 ? (
+                <Text className="text-[14px] text-muted-foreground">
+                  No notes yet — leave the first one gently.
+                </Text>
+              ) : (
+                activeCommentClip?.clipComments?.map((c) => (
+                  <GlassSheet key={c.id} variant="subtle" className="px-3.5 py-2.5" style={{ borderRadius: 16 }}>
+                    <Text className="text-[11.5px] font-semibold text-rose">
+                      {c.author} · {c.timeLabel}
+                    </Text>
+                    <Text className="mt-0.5 text-[14px] text-foreground">{c.text}</Text>
+                  </GlassSheet>
+                ))
+              )}
+
+              <SoftInput
+                value={commentDraft}
+                onChangeText={setCommentDraft}
+                placeholder="Write a note on this clip..."
+              />
+              <View className="flex-row justify-between gap-2 pt-1">
+                <QuietAction label="Close" onPress={() => setCommentTargetId(null)} />
+                <QuietAction
+                  label="Add note"
+                  icon="checkmark.circle"
+                  onPress={() => {
+                    if (!commentTargetId || !commentDraft.trim()) return;
+                    success();
+                    if (isLive && live.spaceId) {
+                      void addClipCommentLive({
+                        spaceId: live.spaceId,
+                        clipId: commentTargetId as Id<"clips">,
+                        body: commentDraft,
+                      }).catch(() => {});
+                    } else {
+                      addClipComment(commentTargetId, commentDraft);
+                    }
+                    setCommentDraft("");
+                  }}
+                />
+              </View>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  );
+}

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#FFF8F0" />
+  <title>US — Made by Manthan. Only for us.</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 86% 8%, rgba(255, 217, 226, 0.78), transparent 44%),
+        radial-gradient(circle at 12% 88%, rgba(255, 227, 199, 0.82), transparent 46%),
+        linear-gradient(155deg, #FFF8F0 0%, #FAF0E4 52%, #F6E5DA 100%);
+      color: #3D1E3A;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      padding: 40px 20px 72px;
+      -webkit-font-smoothing: antialiased;
+    }
+    @media (prefers-color-scheme: dark) {
+      body {
+        background:
+          radial-gradient(circle at 84% 10%, rgba(232, 106, 146, 0.24), transparent 45%),
+          radial-gradient(circle at 14% 88%, rgba(242, 169, 59, 0.18), transparent 45%),
+          linear-gradient(155deg, #160A1E 0%, #22102C 52%, #2E1538 100%);
+        color: #FFF8F0;
+      }
+      .card {
+        background: rgba(44, 19, 56, 0.64) !important;
+        border-color: rgba(255, 255, 255, 0.16) !important;
+        box-shadow: 0 16px 38px rgba(9, 3, 14, 0.48), inset 0 1px 0 rgba(255, 224, 236, 0.22) !important;
+      }
+      .sub, .note, .card p, .card li { color: #C9A9BA !important; }
+      .eyebrow { color: #E86A92 !important; }
+      .secondary {
+        background: rgba(255, 255, 255, 0.08) !important;
+        border-color: rgba(255, 255, 255, 0.16) !important;
+        color: #FFF8F0 !important;
+      }
+    }
+    .wrap { max-width: 500px; margin: 0 auto; }
+    .header { text-align: center; margin-bottom: 30px; }
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #E86A92;
+      margin-top: 14px;
+    }
+    h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 34px;
+      font-weight: 500;
+      margin: 10px 0;
+      line-height: 1.18;
+      letter-spacing: -0.5px;
+    }
+    .sub { font-size: 15.5px; color: #9A7387; margin: 0; line-height: 1.55; }
+    .card {
+      background: rgba(255, 255, 255, 0.62);
+      backdrop-filter: blur(24px) saturate(165%);
+      -webkit-backdrop-filter: blur(24px) saturate(165%);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      border-radius: 28px;
+      padding: 24px;
+      margin-bottom: 20px;
+      box-shadow: 0 14px 32px rgba(176, 98, 124, 0.14), inset 0 1.5px 0 rgba(255, 255, 255, 0.96);
+    }
+    .card h2 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 23px;
+      font-weight: 500;
+      margin: 0 0 8px;
+      letter-spacing: -0.3px;
+    }
+    .card p, .card li { font-size: 15px; line-height: 1.6; color: #9A7387; }
+    .card strong { color: #3D1E3A; }
+    @media (prefers-color-scheme: dark) {
+      .card strong { color: #FFF8F0; }
+    }
+    .card ol { padding-left: 20px; margin: 12px 0 18px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 54px;
+      text-decoration: none;
+      border-radius: 9999px;
+      padding: 14px 22px;
+      font-size: 16px;
+      font-weight: 600;
+      margin-top: 10px;
+      transition: transform 0.15s ease;
+    }
+    .btn:active { transform: scale(0.97); }
+    .primary {
+      background: linear-gradient(135deg, #E86A92 0%, #FF9E7A 100%);
+      color: #FFFFFF;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      box-shadow: 0 10px 26px rgba(232, 106, 146, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    }
+    .secondary {
+      background: rgba(255, 255, 255, 0.72);
+      color: #3D1E3A;
+      border: 1px solid rgba(255, 255, 255, 0.94);
+      box-shadow: 0 4px 14px rgba(61, 30, 58, 0.06);
+    }
+    .note { font-size: 12.5px; color: #9A7387; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <svg width="136" height="48" viewBox="0 0 124 44" fill="none" aria-label="US logo mark">
+        <defs>
+          <linearGradient id="ringL" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#E86A92" />
+            <stop offset="100%" stop-color="#FF9E7A" />
+          </linearGradient>
+          <linearGradient id="ringR" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#F2A93B" />
+            <stop offset="100%" stop-color="#E86A92" />
+          </linearGradient>
+        </defs>
+        <circle cx="17" cy="22" r="12" fill="rgba(255, 217, 226, 0.35)" stroke="url(#ringL)" stroke-width="2.1" />
+        <circle cx="29" cy="22" r="12" fill="rgba(255, 227, 199, 0.32)" stroke="url(#ringR)" stroke-width="2.1" />
+        <path d="M23 26.2 C22.8 26 19.3 23.4 19.3 20.9 C19.3 19.5 20.3 18.5 21.6 18.5 C22.3 18.5 22.8 18.9 23 19.5 C23.2 18.9 23.7 18.5 24.4 18.5 C25.7 18.5 26.7 19.5 26.7 20.9 C26.7 23.4 23.2 26 23 26.2 Z" fill="#E86A92" />
+        <path d="M52 10 V25.5 C52 31.6 56.5 35.6 62.5 35.6 C68.5 35.6 73 31.6 73 25.5 V10" stroke="currentColor" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M48.5 10 H55.5 M69.5 10 H76.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+        <path d="M102.5 13.8 C101.2 10.6 97.6 9.2 93.2 9.4 C87.8 9.6 84 12.6 84 16.4 C84 20.4 88 21.6 93.6 22.7 C99.2 23.8 103.5 25.3 103.5 29.7 C103.5 33.7 99.1 36.2 93.2 36 C88 35.8 84.4 33.8 83.2 30.8" stroke="currentColor" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M102.5 11.2 V14.6 M83.2 30.2 V33.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        <path d="M112.5 13.8 C112.3 13.6 109.2 11.3 109.2 9.2 C109.2 8 110.1 7.1 111.2 7.1 C111.9 7.1 112.3 7.5 112.5 8 C112.7 7.5 113.1 7.1 113.8 7.1 C114.9 7.1 115.8 8 115.8 9.2 C115.8 11.3 112.7 13.6 112.5 13.8 Z" fill="url(#ringR)" />
+      </svg>
+      <div class="eyebrow">Private world for two</div>
+      <h1>US — Made by Manthan. Only for us.</h1>
+      <p class="sub">One quiet home for Manthan &amp; Saee. Nothing public, ever.</p>
+    </div>
+
+    <div class="card">
+      <h2>Download for Android (Saee)</h2>
+      <p>Install the native Android APK built with EAS. UI &amp; feature updates arrive automatically on next open via EAS Update OTA.</p>
+      <a id="android-apk-btn" class="btn primary" href="https://expo.dev/accounts/manthan/projects/pab296a2210ab4b388cff717c2aa35f70/builds" target="_blank" rel="noopener">
+        Download Android APK
+      </a>
+      <p class="note">Once the EAS Android build finishes, paste the direct <code>.apk</code> artifact URL in place of the builds link above.</p>
+    </div>
+
+    <div class="card">
+      <h2>Install on iPhone (Manthan)</h2>
+      <p>Open US in Safari on iPhone, add it to your Home Screen, and enable private Web Push notifications:</p>
+      <ol>
+        <li>Open <strong>Safari</strong> on iPhone and visit this site.</li>
+        <li>Tap the <strong>Share</strong> icon at the bottom of Safari.</li>
+        <li>Tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
+        <li>Open the <strong>US</strong> icon from your Home Screen and tap <strong>Enable push notifications</strong> inside Settings → Notifications.</li>
+      </ol>
+      <a class="btn secondary" href="/">Open US Web App</a>
+    </div>
+  </div>
+</body>
+</html>

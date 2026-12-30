@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#261728" />
+  <title>US — Offline</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #FBF8F3;
+      color: #261728;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 24px;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #1A0F1C; color: #F6E9DC; }
+      .card { background: #261728 !important; border-color: rgba(246, 233, 220, 0.14) !important; }
+      .btn { background: #F6C177 !important; color: #261728 !important; }
+    }
+    .card {
+      max-width: 380px;
+      width: 100%;
+      background: #FFFFFF;
+      border: 1px solid rgba(38, 23, 40, 0.08);
+      border-radius: 24px;
+      padding: 32px 24px;
+      text-align: center;
+      box-shadow: 0 8px 30px rgba(38, 23, 40, 0.06);
+    }
+    h1 { font-family: Georgia, serif; font-size: 24px; margin: 16px 0 8px; font-weight: 500; }
+    p { font-size: 15px; line-height: 1.5; opacity: 0.78; margin: 0 0 22px; }
+    .btn {
+      display: inline-block;
+      background: #261728;
+      color: #FBF8F3;
+      border: none;
+      border-radius: 16px;
+      padding: 12px 24px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <svg width="58" height="38" viewBox="0 0 58 38" fill="none" aria-label="US overlapping circles">
+      <circle cx="20" cy="19" r="16" stroke="#D48A95" stroke-width="2.2"/>
+      <circle cx="38" cy="19" r="16" stroke="#F6C177" stroke-width="2.2"/>
+    </svg>
+    <h1>Quietly offline</h1>
+    <p>Nothing is lost. Any message or photo queued will deliver softly as soon as signal returns.</p>
+    <button class="btn" onclick="window.location.reload()">Try reconnecting</button>
+  </div>
+</body>
+</html>
