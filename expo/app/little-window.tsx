@@ -155,7 +155,7 @@ export default function LittleWindowScreen() {
           r2Key: uploaded?.r2Key,
           thumbR2Key: uploaded?.thumbR2Key,
           blurhash: uploaded?.blurhash,
-          mimeType: uploaded ? "image/webp" : undefined,
+          mimeType: preparedPhoto ? preparedPhoto.mimeType : undefined,
           bytes: uploaded?.bytes,
           expiresInHours: expiry === "24h" ? 24 : expiry === "48h" ? 48 : undefined,
         });

@@ -1,6 +1,6 @@
-import { SaveFormat, manipulateAsync } from "expo-image-manipulator";
 import { Platform } from "react-native";
 
+import { encodeCompactFormat } from "./compressPhoto";
 import { MEDIA_CAPS, computeResizeDimensions, validateClipForUpload } from "./mediaCaps";
 
 export interface PreparedClip {
@@ -13,7 +13,8 @@ export interface PreparedClip {
   durationSec: number;
   posterUri: string;
   posterBytes: number;
-  posterMimeType: "image/webp";
+  posterMimeType: "image/webp" | "image/jpeg";
+  posterExtension: "webp" | "jpg";
 }
 
 interface DomVideo {
@@ -68,16 +69,20 @@ async function measureUriBytes(uri: string): Promise<number> {
   return blob.size;
 }
 
-async function createFallbackPoster(): Promise<{ uri: string; bytes: number }> {
+async function createFallbackPoster(): Promise<{
+  uri: string;
+  bytes: number;
+  mimeType: "image/webp" | "image/jpeg";
+  extension: "webp" | "jpg";
+}> {
   const fallbackDataUri =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAE0lEQVR42mNkaPj/n4EBTDAwAAAnkQMD3q7s6QAAAABJRU5ErkJggg==";
-  const out = await manipulateAsync(
+  const out = await encodeCompactFormat(
     fallbackDataUri,
     [{ resize: { width: 320, height: 480 } }],
-    { compress: 0.72, format: SaveFormat.WEBP },
+    0.72,
   );
-  const bytes = await measureUriBytes(out.uri);
-  return { uri: out.uri, bytes };
+  return { uri: out.uri, bytes: out.bytes, mimeType: out.mimeType, extension: out.extension };
 }
 
 async function extractWebPosterAndTranscodeIfNeeded(input: {
@@ -154,11 +159,11 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
   const pCtx = posterCanvas.getContext("2d");
   pCtx?.drawImage(video, 0, 0, posterDims.width, posterDims.height);
   const posterDataUrl = posterCanvas.toDataURL("image/jpeg", 0.72);
-  const posterWebp = await manipulateAsync(posterDataUrl, [], {
-    compress: MEDIA_CAPS.photo.thumbQuality,
-    format: SaveFormat.WEBP,
-  });
-  const posterBytes = await measureUriBytes(posterWebp.uri);
+  const posterEncoded = await encodeCompactFormat(
+    posterDataUrl,
+    [],
+    MEDIA_CAPS.photo.thumbQuality,
+  );
 
   if (!alreadyCompact && g.MediaRecorder && g.Blob) {
     const canvas = g.document.createElement("canvas") as DomCanvas;
@@ -237,9 +242,10 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
         width: targetDims.width,
         height: targetDims.height,
         durationSec,
-        posterUri: posterWebp.uri,
-        posterBytes,
-        posterMimeType: "image/webp",
+        posterUri: posterEncoded.uri,
+        posterBytes: posterEncoded.bytes,
+        posterMimeType: posterEncoded.mimeType,
+        posterExtension: posterEncoded.extension,
       };
     }
   }
@@ -261,9 +267,10 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
     width: targetDims.width,
     height: targetDims.height,
     durationSec,
-    posterUri: posterWebp.uri,
-    posterBytes,
-    posterMimeType: "image/webp",
+    posterUri: posterEncoded.uri,
+    posterBytes: posterEncoded.bytes,
+    posterMimeType: posterEncoded.mimeType,
+    posterExtension: posterEncoded.extension,
   };
 }
 
@@ -312,6 +319,7 @@ export async function compressClipForUpload(input: {
     durationSec,
     posterUri: poster.uri,
     posterBytes: poster.bytes,
-    posterMimeType: "image/webp",
+    posterMimeType: poster.mimeType,
+    posterExtension: poster.extension,
   };
 }

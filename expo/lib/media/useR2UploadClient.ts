@@ -90,7 +90,7 @@ export function useR2UploadClient(spaceId: Id<"spaces"> | undefined) {
           bytes: clip.posterBytes,
           width: Math.min(400, clip.width),
           height: Math.min(400, clip.height),
-          extension: "webp",
+          extension: clip.posterExtension,
         },
         (p) => onProgress?.(p * 0.2),
       );

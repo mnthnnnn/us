@@ -138,7 +138,7 @@ export default function AddMemoryScreen() {
             caption: caption.trim() || "Kept quietly in our clips.",
             r2Key: uploaded.posterR2Key,
             thumbR2Key: uploaded.posterR2Key,
-            mimeType: "image/webp",
+            mimeType: preparedClip.posterMimeType,
             bytes: preparedClip.posterBytes,
             placeLabel: placeLabel.trim() || undefined,
             collectionId,

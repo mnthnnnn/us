@@ -1,6 +1,7 @@
 import { SaveFormat, manipulateAsync } from "expo-image-manipulator";
 
 import { MEDIA_CAPS, computeResizeDimensions } from "./mediaCaps";
+import { canEncodeWebP } from "./webpSupport";
 
 export interface PreparedPhoto {
   uri: string;
@@ -18,15 +19,17 @@ export interface PreparedPhoto {
   blurPlaceholder: string;
 }
 
+let webpFailedAtRuntime = false;
+
 async function measureUriBlob(uri: string): Promise<{ bytes: number; type: string }> {
   const res = await fetch(uri);
   const blob = await res.blob();
   return { bytes: blob.size, type: blob.type || "" };
 }
 
-async function encodeCompactFormat(
+export async function encodeCompactFormat(
   uri: string,
-  resizeAction: [{ resize: { width?: number; height?: number } }],
+  resizeAction: { resize: { width?: number; height?: number } }[],
   compress: number,
 ): Promise<{
   uri: string;
@@ -36,24 +39,38 @@ async function encodeCompactFormat(
   mimeType: "image/webp" | "image/jpeg";
   extension: "webp" | "jpg";
 }> {
-  const webpResult = await manipulateAsync(uri, resizeAction, {
-    compress,
-    format: SaveFormat.WEBP,
-  });
-  const webpMeta = await measureUriBlob(webpResult.uri);
-  // Safari/WebKit canvas sometimes ignores image/webp and outputs huge PNGs — detect and use JPEG instead.
-  const webpActuallyEncoded =
-    !webpMeta.type || webpMeta.type.includes("webp") || webpResult.uri.startsWith("data:image/webp");
+  let webpResult: { uri: string; width: number; height: number } | null = null;
+  let webpBytes = Number.POSITIVE_INFINITY;
+  let webpActuallyEncoded = false;
 
-  if (webpActuallyEncoded && webpMeta.bytes <= MEDIA_CAPS.photo.targetMaxBytes) {
-    return {
-      uri: webpResult.uri,
-      width: webpResult.width,
-      height: webpResult.height,
-      bytes: webpMeta.bytes,
-      mimeType: "image/webp",
-      extension: "webp",
-    };
+  if (!webpFailedAtRuntime && canEncodeWebP()) {
+    try {
+      webpResult = await manipulateAsync(uri, resizeAction, {
+        compress,
+        format: SaveFormat.WEBP,
+      });
+      const webpMeta = await measureUriBlob(webpResult.uri);
+      webpActuallyEncoded =
+        !webpMeta.type ||
+        webpMeta.type.includes("webp") ||
+        webpResult.uri.startsWith("data:image/webp");
+      webpBytes = webpMeta.bytes;
+
+      if (webpActuallyEncoded && webpBytes <= MEDIA_CAPS.photo.targetMaxBytes) {
+        return {
+          uri: webpResult.uri,
+          width: webpResult.width,
+          height: webpResult.height,
+          bytes: webpBytes,
+          mimeType: "image/webp",
+          extension: "webp",
+        };
+      }
+    } catch {
+      webpFailedAtRuntime = true;
+      webpResult = null;
+      webpActuallyEncoded = false;
+    }
   }
 
   const jpegResult = await manipulateAsync(uri, resizeAction, {
@@ -62,12 +79,12 @@ async function encodeCompactFormat(
   });
   const jpegMeta = await measureUriBlob(jpegResult.uri);
 
-  if (webpActuallyEncoded && webpMeta.bytes <= jpegMeta.bytes) {
+  if (webpResult && webpActuallyEncoded && webpBytes <= jpegMeta.bytes) {
     return {
       uri: webpResult.uri,
       width: webpResult.width,
       height: webpResult.height,
-      bytes: webpMeta.bytes,
+      bytes: webpBytes,
       mimeType: "image/webp",
       extension: "webp",
     };
