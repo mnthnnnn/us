@@ -4,11 +4,19 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/download",
-      "destination": "/download.html"
+      "source": "/for-saee",
+      "destination": "/for-saee.html"
     },
     {
-      "source": "/((?!_expo/|assets/|icons/|splash/|favicon\\.ico|manifest\\.webmanifest|sw\\.js|offline\\.html|download\\.html).*)",
+      "source": "/for-her",
+      "destination": "/for-saee.html"
+    },
+    {
+      "source": "/download",
+      "destination": "/for-saee.html"
+    },
+    {
+      "source": "/((?!_expo/|assets/|icons/|splash/|favicon\\.ico|manifest\\.webmanifest|sw\\.js|offline\\.html|download\\.html|for-saee\\.html|us-app\\.apk).*)",
       "destination": "/index.html"
     }
   ],

@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#FFF8F0" />
+  <title>For Saee — US · Made by Manthan</title>
+  <meta name="description" content="A private world built by Manthan only for Saee. Download the US app or enter online." />
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..600;1,9..144,400..500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg-grad: radial-gradient(circle at 88% 8%, rgba(255, 217, 226, 0.84), transparent 44%),
+        radial-gradient(circle at 12% 86%, rgba(255, 227, 199, 0.86), transparent 46%),
+        linear-gradient(158deg, #FFF8F0 0%, #FAF0E4 52%, #F6E5DA 100%);
+      --ink: #3D1E3A;
+      --muted: #9A7387;
+      --rose: #E86A92;
+      --marigold: #F2A93B;
+      --glass: rgba(255, 255, 255, 0.64);
+      --glass-border: rgba(255, 255, 255, 0.88);
+      --shadow: 0 16px 38px rgba(180, 110, 130, 0.14), inset 0 1.5px 0 rgba(255, 255, 255, 0.96);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-grad: radial-gradient(circle at 85% 10%, rgba(232, 106, 146, 0.24), transparent 45%),
+          radial-gradient(circle at 15% 88%, rgba(242, 169, 59, 0.18), transparent 45%),
+          linear-gradient(158deg, #160A1E 0%, #22102C 52%, #2E1538 100%);
+        --ink: #FFF8F0;
+        --muted: #C9A9BA;
+        --glass: rgba(44, 19, 56, 0.66);
+        --glass-border: rgba(255, 255, 255, 0.16);
+        --shadow: 0 18px 42px rgba(9, 3, 14, 0.54), inset 0 1px 0 rgba(255, 224, 236, 0.22);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg-grad);
+      color: var(--ink);
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+      padding: max(28px, env(safe-area-inset-top)) 20px max(56px, env(safe-area-inset-bottom));
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Ambient drifting petals */
+    .petals {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+    .petal {
+      position: absolute;
+      width: 14px;
+      height: 18px;
+      border-radius: 65% 35% 60% 40%;
+      background: linear-gradient(135deg, rgba(255, 217, 226, 0.72), rgba(255, 158, 122, 0.42));
+      animation: drift 16s linear infinite;
+      opacity: 0;
+    }
+    .petal:nth-child(1) { left: 12%; animation-delay: 0s; animation-duration: 15s; }
+    .petal:nth-child(2) { left: 34%; animation-delay: 4s; animation-duration: 18s; width: 11px; height: 15px; }
+    .petal:nth-child(3) { left: 68%; animation-delay: 2s; animation-duration: 14s; }
+    .petal:nth-child(4) { left: 86%; animation-delay: 7s; animation-duration: 17s; width: 10px; height: 14px; }
+
+    @keyframes drift {
+      0% { transform: translateY(-10vh) rotate(0deg); opacity: 0; }
+      15% { opacity: 0.7; }
+      85% { opacity: 0.55; }
+      100% { transform: translateY(105vh) translateX(28px) rotate(220deg); opacity: 0; }
+    }
+
+    .wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 460px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 2px;
+    }
+    .brand-lockup {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .brand-caption {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .date-chip {
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--glass);
+      backdrop-filter: blur(20px) saturate(165%);
+      -webkit-backdrop-filter: blur(20px) saturate(165%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    /* Glass Cards */
+    .card {
+      background: var(--glass);
+      backdrop-filter: blur(24px) saturate(165%);
+      -webkit-backdrop-filter: blur(24px) saturate(165%);
+      border: 1px solid var(--glass-border);
+      border-radius: 28px;
+      padding: 24px 22px;
+      box-shadow: var(--shadow);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .hero-card {
+      position: relative;
+      overflow: hidden;
+      padding: 28px 22px 24px;
+      text-align: center;
+    }
+    .eyebrow {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      color: var(--rose);
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-family: "Fraunces", Georgia, serif;
+      font-weight: 500;
+      font-size: 36px;
+      line-height: 1.12;
+      letter-spacing: -0.6px;
+      margin: 0 0 12px;
+    }
+    h1 em {
+      font-style: italic;
+      color: var(--rose);
+    }
+    .letter-text {
+      font-family: "Fraunces", Georgia, serif;
+      font-style: italic;
+      font-size: 17.5px;
+      line-height: 1.62;
+      color: var(--ink);
+      opacity: 0.9;
+      margin: 0 auto 18px;
+      max-width: 360px;
+    }
+
+    /* Days counter row inside hero */
+    .days-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(232, 106, 146, 0.11);
+      border: 1px solid rgba(232, 106, 146, 0.22);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 20px;
+    }
+    .rose-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--rose);
+      box-shadow: 0 0 10px rgba(232, 106, 146, 0.7);
+      animation: pulse 2.2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 0.85; }
+      50% { transform: scale(1.35); opacity: 1; }
+    }
+
+    /* Primary & Secondary Action Buttons */
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 56px;
+      padding: 15px 22px;
+      border-radius: 9999px;
+      text-decoration: none;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.1px;
+      cursor: pointer;
+      border: none;
+      font-family: inherit;
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+    }
+    .btn:active {
+      transform: scale(0.97);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #E86A92 0%, #FF9E7A 100%);
+      color: #FFFFFF;
+      border: 1px solid rgba(255, 255, 255, 0.48);
+      box-shadow: 0 12px 28px rgba(232, 106, 146, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+    }
+    .btn-glass {
+      background: rgba(255, 248, 240, 0.84);
+      color: var(--ink);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 8px 20px rgba(180, 110, 130, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+    }
+    @media (prefers-color-scheme: dark) {
+      .btn-glass {
+        background: rgba(255, 255, 255, 0.10);
+        color: #FFF8F0;
+      }
+    }
+
+    .mini-note {
+      margin: 12px 0 0;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    /* Interactive heartbeat preview card */
+    .hb-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 18px 20px;
+      cursor: pointer;
+    }
+    .hb-heart {
+      width: 54px;
+      height: 54px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, rgba(255, 217, 226, 0.9), rgba(255, 227, 199, 0.9));
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      box-shadow: 0 8px 20px rgba(232, 106, 146, 0.22);
+      flex-shrink: 0;
+      transition: transform 0.2s ease;
+    }
+    .hb-card.beating .hb-heart {
+      transform: scale(1.12);
+      box-shadow: 0 0 28px rgba(232, 106, 146, 0.55);
+    }
+    .hb-title {
+      font-family: "Fraunces", Georgia, serif;
+      font-size: 19px;
+      margin: 0 0 3px;
+      font-weight: 500;
+    }
+    .hb-sub {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Feature Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .feat {
+      padding: 18px 16px;
+      border-radius: 24px;
+    }
+    .feat-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #FFD9E2, #FFE3C7);
+      margin-bottom: 10px;
+      font-size: 16px;
+    }
+    .feat h3 {
+      font-family: "Fraunces", Georgia, serif;
+      font-size: 16.5px;
+      font-weight: 500;
+      margin: 0 0 4px;
+    }
+    .feat p {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.48;
+      color: var(--muted);
+    }
+
+    /* Install Tabs & Guide */
+    .seg {
+      display: flex;
+      padding: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.72);
+      margin-bottom: 14px;
+    }
+    @media (prefers-color-scheme: dark) {
+      .seg {
+        background: rgba(255, 255, 255, 0.08);
+        border-color: rgba(255, 255, 255, 0.14);
+      }
+    }
+    .seg button {
+      flex: 1;
+      min-height: 40px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .seg button.active {
+      background: linear-gradient(135deg, #E86A92 0%, #FF9E7A 100%);
+      color: #FFFFFF;
+      box-shadow: 0 4px 12px rgba(232, 106, 146, 0.3);
+    }
+    .steps-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 13.5px;
+      line-height: 1.65;
+      color: var(--muted);
+    }
+    .steps-list strong {
+      color: var(--ink);
+    }
+
+    /* Modal Sheet for APK / Instant Install guidance */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(27, 12, 32, 0.46);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 20px;
+      z-index: 40;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+    .modal-sheet {
+      width: 100%;
+      max-width: 440px;
+      border-radius: 32px;
+      padding: 24px 22px;
+      animation: slideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes slideUp {
+      from { transform: translateY(30px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    .footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      padding-top: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="petals" aria-hidden="true">
+    <div class="petal"></div>
+    <div class="petal"></div>
+    <div class="petal"></div>
+    <div class="petal"></div>
+  </div>
+
+  <main class="wrap">
+    <!-- Top Brand Header -->
+    <header class="topbar">
+      <div class="brand-lockup">
+        <svg width="112" height="38" viewBox="0 0 124 44" fill="none" aria-label="US logo">
+          <defs>
+            <linearGradient id="ringL" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#E86A92" />
+              <stop offset="100%" stop-color="#FF9E7A" />
+            </linearGradient>
+            <linearGradient id="ringR" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#F2A93B" />
+              <stop offset="100%" stop-color="#E86A92" />
+            </linearGradient>
+          </defs>
+          <circle cx="17" cy="22" r="12" fill="rgba(255, 217, 226, 0.35)" stroke="url(#ringL)" stroke-width="2.1" />
+          <circle cx="29" cy="22" r="12" fill="rgba(255, 227, 199, 0.32)" stroke="url(#ringR)" stroke-width="2.1" />
+          <path d="M23 26.2 C22.8 26 19.3 23.4 19.3 20.9 C19.3 19.5 20.3 18.5 21.6 18.5 C22.3 18.5 22.8 18.9 23 19.5 C23.2 18.9 23.7 18.5 24.4 18.5 C25.7 18.5 26.7 19.5 26.7 20.9 C26.7 23.4 23.2 26 23 26.2 Z" fill="#E86A92" />
+          <path d="M52 10 V25.5 C52 31.6 56.5 35.6 62.5 35.6 C68.5 35.6 73 31.6 73 25.5 V10" stroke="currentColor" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M48.5 10 H55.5 M69.5 10 H76.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          <path d="M102.5 13.8 C101.2 10.6 97.6 9.2 93.2 9.4 C87.8 9.6 84 12.6 84 16.4 C84 20.4 88 21.6 93.6 22.7 C99.2 23.8 103.5 25.3 103.5 29.7 C103.5 33.7 99.1 36.2 93.2 36 C88 35.8 84.4 33.8 83.2 30.8" stroke="currentColor" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M102.5 11.2 V14.6 M83.2 30.2 V33.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          <path d="M112.5 13.8 C112.3 13.6 109.2 11.3 109.2 9.2 C109.2 8 110.1 7.1 111.2 7.1 C111.9 7.1 112.3 7.5 112.5 8 C112.7 7.5 113.1 7.1 113.8 7.1 C114.9 7.1 115.8 8 115.8 9.2 C115.8 11.3 112.7 13.6 112.5 13.8 Z" fill="url(#ringR)" />
+        </svg>
+        <span class="brand-caption">Manthan &amp; Saee</span>
+      </div>
+      <div id="anniv-chip" class="date-chip">Anniversary · 12 Aug</div>
+    </header>
+
+    <!-- Romantic Welcome Hero -->
+    <section class="card hero-card">
+      <div class="eyebrow">A quiet corner · Made only for you</div>
+      <h1>Welcome home,<br /><em>Saee.</em></h1>
+      <p class="letter-text">
+        “I made US only for us — so our little mornings, silly photos, voice notes, calls, and dreams always have a soft room that belongs to nobody else.”
+      </p>
+
+      <div class="days-pill">
+        <span class="rose-dot"></span>
+        <span id="days-counter">184 days of us · since 29 June 2026</span>
+      </div>
+
+      <div class="actions">
+        <button id="download-apk-btn" type="button" class="btn btn-primary">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5" />
+            <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+          </svg>
+          <span>Download US App (APK)</span>
+        </button>
+
+        <a id="visit-online-btn" href="https://us-saeemanthan.vercel.app/" class="btn btn-glass">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 17L17 7M17 7H8M17 7V16" />
+          </svg>
+          <span>Visit US Online</span>
+        </a>
+      </div>
+
+      <p class="mini-note" id="apk-status-note">
+        Private Android APK + instant web app — pick whichever feels easiest right now.
+      </p>
+    </section>
+
+    <!-- Interactive Two Heartbeats Teaser -->
+    <div id="hb-teaser" class="card hb-card" role="button" tabindex="0" aria-label="Tap to feel heartbeat">
+      <div>
+        <div class="eyebrow" style="margin-bottom:4px;">Two Hearts · One Rhythm</div>
+        <h2 class="hb-title" id="hb-title">Tap or hold to feel my heartbeat</h2>
+        <p class="hb-sub" id="hb-sub">Inside US, holding the heart sends a real pulse straight to your phone.</p>
+      </div>
+      <div class="hb-heart">
+        <svg width="28" height="26" viewBox="0 0 120 108" fill="none">
+          <path d="M60 95 C60 95 16 67 16 37 C16 21 28.5 11 41.5 11 C50 11 56.8 15.6 60 22.2 C63.2 15.6 70 11 78.5 11 C91.5 11 104 21 104 37 C104 67 60 95 60 95 Z" stroke="#E86A92" stroke-width="6" fill="rgba(232,106,146,0.16)" />
+          <path d="M16 54 H42 L48 44 L54 64 L60 36 L66 70 L72 48 L77 54 H104" stroke="#E86A92" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </div>
+    </div>
+
+    <!-- Inside US Grid -->
+    <section class="grid" aria-label="What lives inside US">
+      <div class="card feat">
+        <div class="feat-icon">💌</div>
+        <h3>Chat &amp; Calls</h3>
+        <p>Instant replies, voice notes, video calls &amp; heart reactions just for two.</p>
+      </div>
+      <div class="card feat">
+        <div class="feat-icon">🎞️</div>
+        <h3>Clips &amp; Memories</h3>
+        <p>High-clarity compressed photos &amp; reels saved privately in Cloudflare R2.</p>
+      </div>
+      <div class="card feat">
+        <div class="feat-icon">📖</div>
+        <h3>Our Diary &amp; Book</h3>
+        <p>Every moment turns into a warm daily paper page &amp; printable book.</p>
+      </div>
+      <div class="card feat">
+        <div class="feat-icon">🖼️</div>
+        <h3>Little Windows</h3>
+        <p>Quick snaps on each other&apos;s home screen + sealed time-capsule letters.</p>
+      </div>
+    </section>
+
+    <!-- Easy 1-Minute Setup Guide -->
+    <section class="card">
+      <div class="eyebrow">1-Minute Setup</div>
+      <div class="seg" role="tablist">
+        <button id="tab-android" type="button" class="active" role="tab" aria-selected="true">Android (Saee)</button>
+        <button id="tab-iphone" type="button" role="tab" aria-selected="false">iPhone / Web</button>
+      </div>
+
+      <ol id="guide-android" class="steps-list">
+        <li>Tap <strong>Download US App (APK)</strong> above — or tap <strong>Visit US Online</strong> in Chrome.</li>
+        <li>If using Chrome: tap the <strong>⋮ menu → Add to Home screen → Install</strong> for a full-screen US app icon right away.</li>
+        <li>If installing the APK: allow <strong>Install unknown apps</strong> once for your browser and open <strong>US</strong>.</li>
+        <li>Sign up with the invite code from Manthan &amp; allow notifications for live heartbeats &amp; calls.</li>
+      </ol>
+
+      <ol id="guide-iphone" class="steps-list" style="display:none;">
+        <li>Tap <strong>Visit US Online</strong> above in <strong>Safari</strong>.</li>
+        <li>Tap the <strong>Share</strong> icon at the bottom → <strong>Add to Home Screen</strong>.</li>
+        <li>Open <strong>US</strong> from your Home Screen &amp; enable notifications inside <strong>Us → Settings</strong>.</li>
+      </ol>
+    </section>
+
+    <footer class="footer">
+      Made with love by Manthan for Saee · Strictly private · Since 29 June 2026
+    </footer>
+  </main>
+
+  <!-- APK Status / Quick App Modal -->
+  <div id="apk-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="card modal-sheet">
+      <div class="eyebrow">US Android App</div>
+      <h2 class="hb-title" style="font-size:24px; margin-bottom:8px;">APK Build Ready Soon — Use US Instantly Now</h2>
+      <p class="mini-note" style="margin-top:0; font-size:14px;">
+        The compiled Android <code>.apk</code> binary isn&apos;t uploaded to this site yet. Until Manthan uploads <code>us-app.apk</code> (or links the EAS APK build), you get the <strong>exact same full-screen US app</strong> right now on Android Chrome:
+      </p>
+      <ol class="steps-list" style="margin:14px 0 18px;">
+        <li>Tap <strong>Open US Web App</strong> below in Chrome.</li>
+        <li>Tap Chrome&apos;s <strong>⋮ menu → Add to Home screen → Install</strong>.</li>
+        <li>It installs with the US icon, push alerts, heartbeat vibration, calls, camera &amp; full offline support!</li>
+      </ol>
+      <div class="actions">
+        <a id="modal-open-us" href="https://us-saeemanthan.vercel.app/" class="btn btn-primary">Open US Web App Now</a>
+        <button id="modal-close" type="button" class="btn btn-glass">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // Paste your direct EAS .apk link below once built, or drop `us-app.apk` inside `expo/public/`!
+      var CONFIGURED_APK_URL = "/us-app.apk";
+      var DIRECT_US_URL = "https://us-saeemanthan.vercel.app/";
+
+      // If running on localhost or preview deploy, keep relative "/" fast; otherwise use canonical Vercel URL.
+      var visitBtn = document.getElementById("visit-online-btn");
+      var modalOpen = document.getElementById("modal-open-us");
+      if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+        visitBtn.href = "/";
+        modalOpen.href = "/";
+      } else {
+        visitBtn.href = DIRECT_US_URL;
+        modalOpen.href = DIRECT_US_URL;
+      }
+
+      // Auto-calculate exact days since 29 June 2026 in Asia/Kolkata
+      try {
+        var now = new Date();
+        var fmt = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Kolkata",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit"
+        }).format(now);
+        var parts = fmt.split("-").map(Number);
+        var todayUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+        var startUtc = Date.UTC(2026, 5, 29);
+        var days = Math.max(0, Math.round((todayUtc - startUtc) / 86400000));
+        var counterEl = document.getElementById("days-counter");
+        if (counterEl && Number.isFinite(days)) {
+          counterEl.textContent = days + (days === 1 ? " day of us" : " days of us") + " · since 29 June 2026";
+        }
+        var annivUtc = Date.UTC(parts[0], 7, 12);
+        if (annivUtc < todayUtc) annivUtc = Date.UTC(parts[0] + 1, 7, 12);
+        var untilAnniv = Math.round((annivUtc - todayUtc) / 86400000);
+        var annivEl = document.getElementById("anniv-chip");
+        if (annivEl) {
+          annivEl.textContent = untilAnniv === 0 ? "Happy Anniversary ♡" : "Anniversary in " + untilAnniv + "d";
+        }
+      } catch (e) {}
+
+      // Tab switcher
+      var tabA = document.getElementById("tab-android");
+      var tabI = document.getElementById("tab-iphone");
+      var gA = document.getElementById("guide-android");
+      var gI = document.getElementById("guide-iphone");
+      tabA.addEventListener("click", function () {
+        tabA.classList.add("active");
+        tabI.classList.remove("active");
+        gA.style.display = "block";
+        gI.style.display = "none";
+      });
+      tabI.addEventListener("click", function () {
+        tabI.classList.add("active");
+        tabA.classList.remove("active");
+        gI.style.display = "block";
+        gA.style.display = "none";
+      });
+
+      // Heartbeat teaser vibration + pulse
+      var hbCard = document.getElementById("hb-teaser");
+      var hbTitle = document.getElementById("hb-title");
+      hbCard.addEventListener("click", function () {
+        hbCard.classList.add("beating");
+        if (navigator.vibrate) {
+          try { navigator.vibrate([48, 85, 38]); } catch (e) {}
+        }
+        hbTitle.textContent = "Lub-dub ♡ Manthan is right here";
+        setTimeout(function () {
+          hbCard.classList.remove("beating");
+          hbTitle.textContent = "Tap or hold to feel my heartbeat";
+        }, 1400);
+      });
+
+      // Smart Download APK handler: downloads immediately when a real APK exists, otherwise shows instant install sheet cleanly.
+      var dlBtn = document.getElementById("download-apk-btn");
+      var modal = document.getElementById("apk-modal");
+      var modalClose = document.getElementById("modal-close");
+
+      function openModal() { modal.classList.add("open"); }
+      function closeModal() { modal.classList.remove("open"); }
+      modalClose.addEventListener("click", closeModal);
+      modal.addEventListener("click", function (ev) {
+        if (ev.target === modal) closeModal();
+      });
+
+      dlBtn.addEventListener("click", function () {
+        if (/^https?:\/\//i.test(CONFIGURED_APK_URL)) {
+          window.open(CONFIGURED_APK_URL, "_blank", "noopener");
+          return;
+        }
+        fetch(CONFIGURED_APK_URL, { method: "HEAD" })
+          .then(function (res) {
+            var ctype = (res.headers.get("content-type") || "").toLowerCase();
+            if (res.ok && !ctype.includes("text/html")) {
+              var a = document.createElement("a");
+              a.href = CONFIGURED_APK_URL;
+              a.download = "US-SaeeManthan.apk";
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+            } else {
+              openModal();
+            }
+          })
+          .catch(function () {
+            openModal();
+          });
+      });
+    })();
+  </script>
+</body>
+</html>
