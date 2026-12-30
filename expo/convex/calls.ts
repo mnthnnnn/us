@@ -64,62 +64,148 @@ export type IceServerConfig = {
   credential?: string;
 };
 
+export const BASE_STUN_SERVERS: IceServerConfig[] = [
+  { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun1.l.google.com:19302" },
+];
+
+export function mergeStunAndTurnServers(turnServers: IceServerConfig[]): IceServerConfig[] {
+  const merged: IceServerConfig[] = [...BASE_STUN_SERVERS];
+  const seen = new Set<string>(
+    BASE_STUN_SERVERS.map((s) => `${Array.isArray(s.urls) ? s.urls.join(",") : s.urls}`),
+  );
+  for (const s of turnServers) {
+    const urlsKey = `${Array.isArray(s.urls) ? s.urls.join(",") : s.urls}:${s.username ?? ""}`;
+    if (!s.urls || seen.has(urlsKey)) continue;
+    seen.add(urlsKey);
+    merged.push(s);
+  }
+  return merged;
+}
+
+export async function resolveIceServers(
+  getEnv: (name: string) => string | undefined = readConvexEnv,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ iceServers: IceServerConfig[]; hasTurnRelay: boolean; provider: string }> {
+  const collectedTurn: IceServerConfig[] = [];
+  const activeProviders: string[] = [];
+
+  // 1) Cloudflare Realtime TURN (1,000 GB/month free tier, ephemeral per-call credentials)
+  const cfTurnKeyId = getEnv("TURN_KEY_ID")?.trim();
+  const cfTurnToken = getEnv("TURN_KEY_API_TOKEN")?.trim();
+  if (cfTurnKeyId && cfTurnToken) {
+    try {
+      const res = await fetchImpl(
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${cfTurnKeyId}/credentials/generate-ice-servers`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${cfTurnToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ttl: 3600 }),
+        },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          iceServers?: IceServerConfig | IceServerConfig[];
+        };
+        const list = Array.isArray(data.iceServers)
+          ? data.iceServers
+          : data.iceServers
+            ? [data.iceServers]
+            : [];
+        if (list.length > 0) {
+          collectedTurn.push(...list);
+          activeProviders.push("cloudflare-turn");
+        }
+      }
+    } catch {
+      // Fall through cleanly to secondary TURN / STUN
+    }
+  }
+
+  // 2) Metered Free TURN API (no-card free monthly TURN pool)
+  const meteredDomain = getEnv("METERED_DOMAIN")?.trim();
+  const meteredApiKey = getEnv("METERED_API_KEY")?.trim();
+  if (meteredDomain && meteredApiKey) {
+    try {
+      const res = await fetchImpl(
+        `https://${meteredDomain.replace(/^https?:\/\//, "").replace(/\/+$/, "")}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredApiKey)}`,
+      );
+      if (res.ok) {
+        const list = (await res.json()) as IceServerConfig[];
+        if (Array.isArray(list) && list.length > 0) {
+          collectedTurn.push(...list);
+          activeProviders.push("metered-turn");
+        }
+      }
+    } catch {
+      // Fall through cleanly
+    }
+  }
+
+  // 3) Static / multi-transport TURN URLs (UDP 3478 + TCP 80/443 + TLS turns:443)
+  const rawTurnUrls = (getEnv("TURN_URLS") || getEnv("TURN_URL"))?.trim();
+  const turnUser = getEnv("TURN_USERNAME")?.trim();
+  const turnCred = getEnv("TURN_CREDENTIAL")?.trim();
+  if (rawTurnUrls && turnUser && turnCred) {
+    const urls = rawTurnUrls
+      .split(",")
+      .map((u) => u.trim())
+      .filter(Boolean);
+    if (urls.length > 0) {
+      collectedTurn.push({
+        urls: urls.length === 1 ? urls[0] : urls,
+        username: turnUser,
+        credential: turnCred,
+      });
+      activeProviders.push("custom-turn");
+    }
+  }
+
+  const hasTurnRelay = collectedTurn.length > 0;
+  return {
+    iceServers: mergeStunAndTurnServers(collectedTurn),
+    hasTurnRelay,
+    provider: hasTurnRelay ? `stun+${activeProviders.join("+")}` : "stun-only",
+  };
+}
+
+export const getCallNetworkStatus = query({
+  args: { spaceId: v.id("spaces") },
+  handler: async (ctx, args) => {
+    await requireMember(ctx, args.spaceId);
+    const hasCloudflareTurn = Boolean(readConvexEnv("TURN_KEY_ID")?.trim() && readConvexEnv("TURN_KEY_API_TOKEN")?.trim());
+    const hasMeteredTurn = Boolean(readConvexEnv("METERED_DOMAIN")?.trim() && readConvexEnv("METERED_API_KEY")?.trim());
+    const hasCustomTurn = Boolean((readConvexEnv("TURN_URLS") || readConvexEnv("TURN_URL"))?.trim() && readConvexEnv("TURN_USERNAME")?.trim() && readConvexEnv("TURN_CREDENTIAL")?.trim());
+    const hasTurnRelay = hasCloudflareTurn || hasMeteredTurn || hasCustomTurn;
+    return {
+      hasTurnRelay,
+      provider: hasCloudflareTurn
+        ? "STUN + Cloudflare TURN"
+        : hasMeteredTurn
+          ? "STUN + Metered TURN"
+          : hasCustomTurn
+            ? "STUN + Custom TURN"
+            : "STUN Direct",
+    };
+  },
+});
+
 /**
- * Fetches ephemeral free-tier TURN + STUN ICE servers strictly on-demand via Convex action.
- * Supports Cloudflare Calls TURN (`TURN_KEY_ID` + `TURN_KEY_API_TOKEN`) or Metered/OpenRelay
- * (`TURN_URL` + `TURN_USERNAME` + `TURN_CREDENTIAL`), falling back cleanly to public STUN.
+ * Fetches combined STUN + ephemeral TURN ICE servers strictly on-demand via Convex action.
  * Credentials are never hardcoded or committed in client code.
  */
 export const getIceServers = action({
   args: { spaceId: v.id("spaces") },
-  handler: async (ctx, args): Promise<{ iceServers: IceServerConfig[]; hasTurnRelay: boolean }> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ iceServers: IceServerConfig[]; hasTurnRelay: boolean; provider: string }> => {
     await ctx.runQuery(internal.calls.verifyMemberForCall, { spaceId: args.spaceId });
-
-    const baseStun: IceServerConfig[] = [
-      { urls: "stun:stun.cloudflare.com:3478" },
-      { urls: "stun:stun.l.google.com:19302" },
-    ];
-
-    const cfTurnKeyId = readConvexEnv("TURN_KEY_ID")?.trim();
-    const cfTurnToken = readConvexEnv("TURN_KEY_API_TOKEN")?.trim();
-    if (cfTurnKeyId && cfTurnToken) {
-      try {
-        const res = await fetch(
-          `https://rtc.live.cloudflare.com/v1/turn/keys/${cfTurnKeyId}/credentials/generate-ice-servers`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${cfTurnToken}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ ttl: 3600 }),
-          },
-        );
-        if (res.ok) {
-          const data = (await res.json()) as { iceServers?: IceServerConfig[] };
-          if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
-            return { iceServers: data.iceServers, hasTurnRelay: true };
-          }
-        }
-      } catch {
-        // Fall through gracefully to env TURN or STUN
-      }
-    }
-
-    const turnUrl = readConvexEnv("TURN_URL")?.trim();
-    const turnUser = readConvexEnv("TURN_USERNAME")?.trim();
-    const turnCred = readConvexEnv("TURN_CREDENTIAL")?.trim();
-    if (turnUrl && turnUser && turnCred) {
-      return {
-        iceServers: [
-          ...baseStun,
-          { urls: turnUrl, username: turnUser, credential: turnCred },
-        ],
-        hasTurnRelay: true,
-      };
-    }
-
-    return { iceServers: baseStun, hasTurnRelay: false };
+    return resolveIceServers();
   },
 });
 

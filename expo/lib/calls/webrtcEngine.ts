@@ -35,6 +35,8 @@ export interface RtcPeerHandle {
   setLocalDescription: (desc: { type: string; sdp: string }) => Promise<void>;
   setRemoteDescription: (desc: { type: string; sdp: string }) => Promise<void>;
   addIceCandidate: (cand: unknown) => Promise<void>;
+  setConfiguration?: (cfg: { iceServers: IceServerConfig[]; iceTransportPolicy?: "all" | "relay" }) => void;
+  getStats?: () => Promise<Iterable<{ type?: string; state?: string; nominated?: boolean; remoteCandidateId?: string; candidateType?: string }>>;
   close: () => void;
   onicecandidate: ((ev: { candidate: unknown }) => void) | null;
   ontrack: ((ev: { track?: RtcTrackHandle; streams?: RtcStreamHandle[] }) => void) | null;
@@ -42,12 +44,18 @@ export interface RtcPeerHandle {
   oniceconnectionstatechange: (() => void) | null;
 }
 
+export type IceServerConfig = IceServerItem;
+
 type RtcMediaStreamCtor = new (tracks?: RtcTrackHandle[]) => RtcStreamHandle & {
   addTrack?: (track: RtcTrackHandle) => void;
 };
 
 type RtcGlobal = {
-  RTCPeerConnection?: new (cfg: { iceServers: IceServerItem[] }) => RtcPeerHandle;
+  RTCPeerConnection?: new (cfg: {
+    iceServers: IceServerItem[];
+    iceTransportPolicy?: "all" | "relay";
+    iceCandidatePoolSize?: number;
+  }) => RtcPeerHandle;
   MediaStream?: RtcMediaStreamCtor;
   navigator?: {
     mediaDevices?: {
@@ -83,13 +91,45 @@ export function isWebRtcAvailable(): boolean {
   return Boolean(g.RTCPeerConnection && g.navigator?.mediaDevices?.getUserMedia);
 }
 
+export async function detectIceTransportRoute(
+  pc: RtcPeerHandle,
+): Promise<"direct" | "relay" | null> {
+  if (!pc.getStats) return null;
+  try {
+    const stats = await pc.getStats();
+    let nominatedRemoteId: string | undefined;
+    const remoteTypes = new Map<string, string>();
+    for (const report of stats) {
+      if (report.type === "remote-candidate" && report.candidateType) {
+        const key = (report as unknown as { id?: string }).id;
+        if (key) remoteTypes.set(key, report.candidateType);
+      }
+      if (
+        report.type === "candidate-pair" &&
+        (report.nominated || report.state === "succeeded") &&
+        report.remoteCandidateId
+      ) {
+        nominatedRemoteId = report.remoteCandidateId;
+      }
+    }
+    if (!nominatedRemoteId) return null;
+    const candType = remoteTypes.get(nominatedRemoteId);
+    if (!candType) return null;
+    return candType === "relay" ? "relay" : "direct";
+  } catch {
+    return null;
+  }
+}
+
 export async function createPeerSession(params: {
   iceServers: IceServerItem[];
+  iceTransportPolicy?: "all" | "relay";
   mode: "audio" | "video";
   facingMode?: "user" | "environment";
   onIceCandidate: (candidateJson: string) => void;
   onRemoteStream: (stream: RtcStreamHandle) => void;
   onConnectionState: (state: string) => void;
+  onRouteDetected?: (route: "direct" | "relay") => void;
 }): Promise<{
   pc: RtcPeerHandle;
   localStream: RtcStreamHandle;
@@ -139,7 +179,11 @@ export async function createPeerSession(params: {
     });
   }
 
-  const pc = new g.RTCPeerConnection({ iceServers: params.iceServers });
+  const pc = new g.RTCPeerConnection({
+    iceServers: params.iceServers,
+    iceTransportPolicy: params.iceTransportPolicy ?? "all",
+    iceCandidatePoolSize: 4,
+  });
   for (const track of localStream.getTracks()) {
     pc.addTrack(track, localStream);
   }
@@ -167,12 +211,17 @@ export async function createPeerSession(params: {
       params.onRemoteStream(ev.streams[0]);
     }
   };
-  pc.onconnectionstatechange = () => {
-    params.onConnectionState(pc.connectionState || pc.iceConnectionState);
+  const notifyConnState = () => {
+    const st = pc.connectionState || pc.iceConnectionState;
+    params.onConnectionState(st);
+    if ((st === "connected" || st === "completed") && params.onRouteDetected) {
+      void detectIceTransportRoute(pc).then((route) => {
+        if (route) params.onRouteDetected?.(route);
+      });
+    }
   };
-  pc.oniceconnectionstatechange = () => {
-    params.onConnectionState(pc.connectionState || pc.iceConnectionState);
-  };
+  pc.onconnectionstatechange = notifyConnState;
+  pc.oniceconnectionstatechange = notifyConnState;
 
   return { pc, localStream, cameraUnavailableReason };
 }

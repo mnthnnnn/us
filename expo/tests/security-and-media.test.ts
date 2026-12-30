@@ -11,6 +11,7 @@ import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { buildStandaloneHtmlIndex } from "../convex/exports";
 import { computeDaysCounter } from "../convex/lib/daysCounter";
+import { resolveIceServers } from "../convex/calls";
 import { generateScrapbookPdfBytes } from "../convex/lib/pdf";
 import { assertSpaceObjectKey, createSignedR2Url, validateMediaUploadRequest } from "../convex/lib/r2";
 import { createZipArchive } from "../convex/lib/zip";
@@ -1331,5 +1332,51 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     });
     expect(history.page[0]?.status).toBe("ended");
     expect(history.page[0]?.durationSec).toBe(42);
+  });
+
+  it("18. Merges STUN + TURN providers together (Cloudflare, Metered, custom multi-transport) with auth enforcement", async () => {
+    // STUN-only fallback preserves multi-region STUN servers
+    const stunOnly = await resolveIceServers(() => undefined);
+    expect(stunOnly.hasTurnRelay).toBe(false);
+    expect(stunOnly.provider).toBe("stun-only");
+    expect(stunOnly.iceServers.length).toBeGreaterThanOrEqual(2);
+
+    // Cloudflare Realtime TURN merges WITH baseStun (never replaces STUN)
+    const cfResult = await resolveIceServers(
+      (k) => ({ TURN_KEY_ID: "cf-kid", TURN_KEY_API_TOKEN: "cf-tok" })[k],
+      (async () => ({
+        ok: true,
+        json: async () => ({
+          iceServers: [{ urls: ["turn:turn.cloudflare.com:3478?transport=udp", "turns:turn.cloudflare.com:5349?transport=tcp"], username: "u1", credential: "p1" }],
+        }),
+      })) as unknown as typeof fetch,
+    );
+    expect(cfResult.hasTurnRelay).toBe(true);
+    expect(cfResult.provider).toBe("stun+cloudflare-turn");
+    expect(cfResult.iceServers.some((s) => String(s.urls).startsWith("stun:"))).toBe(true);
+    expect(cfResult.iceServers.some((s) => String(s.urls).includes("turn.cloudflare.com"))).toBe(true);
+
+    // Custom comma-separated multi-transport TURN_URLS + Metered TURN merge cleanly
+    const customResult = await resolveIceServers((k) => ({
+      TURN_URLS: "turn:relay.us.app:3478?transport=udp, turns:relay.us.app:443?transport=tcp",
+      TURN_USERNAME: "u2",
+      TURN_CREDENTIAL: "p2",
+    })[k]);
+    expect(customResult.hasTurnRelay).toBe(true);
+    expect(customResult.provider).toBe("stun+custom-turn");
+    const customEntry = customResult.iceServers.find((s) => Array.isArray(s.urls));
+    expect(customEntry?.urls).toEqual([
+      "turn:relay.us.app:3478?transport=udp",
+      "turns:relay.us.app:443?transport=tcp",
+    ]);
+
+    // Authenticated getCallNetworkStatus enforces space membership
+    const t = createTestBackend();
+    const a = await signUpUser(t, "net-a@us.app");
+    const outsider = await signUpUser(t, "net-out@us.app");
+    const { spaceId } = await a.mutation(api.spaces.createSpace, { displayName: "A" });
+    const okStatus = await a.query(api.calls.getCallNetworkStatus, { spaceId });
+    expect(okStatus.provider).toContain("STUN");
+    await expect(outsider.query(api.calls.getCallNetworkStatus, { spaceId })).rejects.toThrow();
   });
 });

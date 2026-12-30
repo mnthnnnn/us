@@ -139,6 +139,7 @@ export default function ActiveCallScreen() {
   const [backgroundPaused, setBackgroundPaused] = useState(false);
   const [hasTurnRelay, setHasTurnRelay] = useState(false);
   const [rtcNote, setRtcNote] = useState<string | null>(null);
+  const [iceRoute, setIceRoute] = useState<"direct" | "relay" | null>(null);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [pcReadySeq, setPcReadySeq] = useState(0);
   const [peerConnected, setPeerConnected] = useState(false);
@@ -153,6 +154,33 @@ export default function ActiveCallScreen() {
   const lastProcessedOfferRef = useRef<string | null>(null);
   const lastProcessedAnswerRef = useRef<string | null>(null);
   const pendingIceRef = useRef<unknown[]>([]);
+
+  const triggerIceRestart = useCallback(async () => {
+    if (!isLive || !live.spaceId || !callId || !pcRef.current) return;
+    if (pcRef.current.signalingState === "closed") return;
+    try {
+      const freshIce = await getIceServers({ spaceId: live.spaceId });
+      setHasTurnRelay(freshIce.hasTurnRelay);
+      pcRef.current.setConfiguration?.({
+        iceServers: freshIce.iceServers,
+        iceTransportPolicy: "all",
+      });
+      if (role === "caller") {
+        const offer = await pcRef.current.createOffer({ iceRestart: true });
+        await pcRef.current.setLocalDescription(offer);
+        const serialized = JSON.stringify(offer);
+        lastProcessedOfferRef.current = serialized;
+        lastProcessedAnswerRef.current = null;
+        await sendSignal({
+          spaceId: live.spaceId,
+          callId: callId as Id<"calls">,
+          offerSdp: serialized,
+        });
+      }
+    } catch {
+      // Transient restart failure handled cleanly on next state transition
+    }
+  }, [callId, getIceServers, isLive, live.spaceId, role, sendSignal]);
 
   useEffect(() => {
     const id = setInterval(() => setSeconds((s) => s + 1), 1000);
@@ -188,6 +216,9 @@ export default function ActiveCallScreen() {
           onRemoteStream: (stream) => {
             if (!cancelled) setRemoteStream(stream);
           },
+          onRouteDetected: (route) => {
+            if (!cancelled) setIceRoute(route);
+          },
           onConnectionState: (connState) => {
             if (cancelled) return;
             if (connState === "connected" || connState === "completed") {
@@ -202,23 +233,7 @@ export default function ActiveCallScreen() {
               setReconnecting(true);
             } else if (connState === "failed") {
               setReconnecting(true);
-              if (role === "caller" && pcRef.current) {
-                void pcRef.current
-                  .createOffer({ iceRestart: true })
-                  .then((offer) => pcRef.current?.setLocalDescription(offer).then(() => offer))
-                  .then((offer) => {
-                    if (offer) {
-                      lastProcessedAnswerRef.current = null;
-                      return sendSignal({
-                        spaceId: live.spaceId!,
-                        callId: typedCallId,
-                        offerSdp: JSON.stringify(offer),
-                      });
-                    }
-                    return undefined;
-                  })
-                  .catch(() => {});
-              }
+              void triggerIceRestart();
             }
           },
         });
@@ -265,7 +280,16 @@ export default function ActiveCallScreen() {
       pcRef.current = null;
       localStreamRef.current = null;
     };
-  }, [callId, getIceServers, isLive, live.spaceId, mode, role, sendSignal, updateCallState]);
+  }, [callId, getIceServers, isLive, live.spaceId, mode, role, sendSignal, triggerIceRestart, updateCallState]);
+
+  // Automatic STUN -> TURN ICE restart if peer connection stalls on strict mobile carrier NAT
+  useEffect(() => {
+    if (!isLive || peerConnected || !pcReadySeq || role !== "caller") return;
+    const stallTimer = setTimeout(() => {
+      void triggerIceRestart();
+    }, 8000);
+    return () => clearTimeout(stallTimer);
+  }, [isLive, pcReadySeq, peerConnected, role, triggerIceRestart]);
 
   useEffect(() => {
     const pc = pcRef.current;
@@ -530,7 +554,17 @@ export default function ActiveCallScreen() {
                 ? "Paused cleanly"
                 : reconnecting
                   ? "Reconnecting..."
-                  : `${durationLabel} · ${peerConnected ? (hasTurnRelay ? "Live · TURN" : "Live voice") : "Connecting..."}`}
+                  : `${durationLabel} · ${
+                      peerConnected
+                        ? iceRoute === "relay"
+                          ? "Live · TURN Relay"
+                          : hasTurnRelay
+                            ? "Live · Direct (STUN)"
+                            : "Live · Direct"
+                        : hasTurnRelay
+                          ? "Connecting (STUN + TURN)..."
+                          : "Connecting (STUN)..."
+                    }`}
             </Text>
           </View>
           {rtcNote ? (

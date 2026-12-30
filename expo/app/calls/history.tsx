@@ -1,4 +1,4 @@
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex/react";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { Pressable, Text, View } from "react-native";
@@ -28,6 +28,10 @@ export default function CallHistoryScreen() {
     live.spaceId ? { spaceId: live.spaceId } : "skip",
     { initialNumItems: 25 },
   );
+  const netStatus = useQuery(
+    api.calls.getCallNetworkStatus,
+    live.spaceId ? { spaceId: live.spaceId } : "skip",
+  );
 
   const items = live.isLive
     ? liveCalls.results.map((c) => ({
@@ -53,6 +57,23 @@ export default function CallHistoryScreen() {
         title="Call history"
         detail="Metadata only (time, duration, outcome). No recording and no call transcripts exist anywhere in Us."
       />
+
+      {live.isLive && netStatus ? (
+        <UsCard className="mb-4 flex-row items-center justify-between py-3">
+          <View className="flex-1 pr-3">
+            <Text className="text-[13.5px] font-semibold text-foreground">{netStatus.provider}</Text>
+            <Text className="text-[12.5px] text-muted-foreground">
+              {netStatus.hasTurnRelay
+                ? "Direct STUN + automatic TURN fallback active across Wi-Fi & 4G/5G."
+                : "Direct STUN active. Add TURN keys in Convex env for strict mobile-data relay."}
+            </Text>
+          </View>
+          <View
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ backgroundColor: netStatus.hasTurnRelay ? colors.sage : colors.marigold }}
+          />
+        </UsCard>
+      ) : null}
 
       {items.length === 0 ? (
         <EmptyInvitation
