@@ -13,37 +13,21 @@
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..600;1,9..144,400..500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      color-scheme: light dark;
+      color-scheme: light;
       --bg-grad:
-        radial-gradient(circle at 86% 6%, rgba(255, 217, 226, 0.85), transparent 46%),
-        radial-gradient(circle at 12% 84%, rgba(255, 227, 199, 0.86), transparent 46%),
-        linear-gradient(160deg, #FFF8F0 0%, #FAF0E4 54%, #F6E5DA 100%);
+        radial-gradient(circle at 86% 6%, rgba(255, 217, 226, 0.72), transparent 52%),
+        radial-gradient(circle at 12% 84%, rgba(255, 227, 199, 0.54), transparent 52%),
+        linear-gradient(160deg, #FFFDF9 0%, #FFF8F0 46%, #FAF0E4 100%);
       --ink: #3D1E3A;
-      --muted: #9A7387;
-      --rose: #E86A92;
-      --marigold: #F2A93B;
-      --peach: #FF9E7A;
-      --glass: rgba(255, 255, 255, 0.62);
-      --glass-strong: rgba(255, 255, 255, 0.76);
-      --glass-border: rgba(255, 255, 255, 0.88);
-      --hairline: rgba(154, 115, 135, 0.20);
-      --shadow: 0 10px 26px rgba(180, 110, 130, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.96);
-    }
-
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg-grad:
-          radial-gradient(circle at 84% 8%, rgba(232, 106, 146, 0.22), transparent 46%),
-          radial-gradient(circle at 14% 86%, rgba(242, 169, 59, 0.16), transparent 46%),
-          linear-gradient(160deg, #160A1E 0%, #22102C 54%, #2E1538 100%);
-        --ink: #FFF8F0;
-        --muted: #C9A9BA;
-        --glass: rgba(44, 19, 56, 0.64);
-        --glass-strong: rgba(54, 24, 68, 0.78);
-        --glass-border: rgba(255, 255, 255, 0.16);
-        --hairline: rgba(255, 248, 240, 0.14);
-        --shadow: 0 16px 38px rgba(9, 3, 14, 0.52), inset 0 1px 0 rgba(255, 224, 236, 0.22);
-      }
+      --muted: #9D798D;
+      --rose: #EC80A2;
+      --marigold: #F3B65C;
+      --peach: #F9B29A;
+      --glass: rgba(255, 255, 255, 0.78);
+      --glass-strong: rgba(255, 255, 255, 0.88);
+      --glass-border: rgba(255, 255, 255, 0.94);
+      --hairline: rgba(154, 115, 135, 0.16);
+      --shadow: 0 12px 28px rgba(180, 110, 130, 0.08), inset 0 1.5px 0 rgba(255, 255, 255, 0.98);
     }
 
     * {
@@ -71,7 +55,7 @@
       width: 280px;
       height: 280px;
       border-radius: 999px;
-      background: radial-gradient(circle, rgba(255, 217, 226, 0.65) 0%, transparent 70%);
+      background: radial-gradient(circle, rgba(255, 217, 226, 0.48) 0%, transparent 72%);
       pointer-events: none;
       animation: floatGlow 10s ease-in-out infinite alternate;
       z-index: 0;
@@ -128,8 +112,8 @@
       cursor: pointer;
     }
     .avatar-ring-sm {
-      background: linear-gradient(135deg, rgba(255, 217, 226, 0.72), rgba(255, 227, 199, 0.72));
-      border: 2px solid var(--rose);
+      background: linear-gradient(135deg, rgba(255, 217, 226, 0.50), rgba(255, 227, 199, 0.46));
+      border: 1.8px solid #EE89A8;
       position: relative;
     }
 
@@ -235,9 +219,9 @@
       width: 72px;
       height: 72px;
       border-radius: 999px;
-      padding: 3px;
-      background: linear-gradient(135deg, #E86A92, #F2A93B);
-      box-shadow: 0 8px 20px rgba(232, 106, 146, 0.22);
+      padding: 2.5px;
+      background: linear-gradient(135deg, #F090AE, #F5BE72);
+      box-shadow: 0 6px 18px rgba(232, 106, 146, 0.12);
       flex-shrink: 0;
       z-index: 1;
     }
@@ -245,7 +229,7 @@
       width: 100%;
       height: 100%;
       border-radius: 999px;
-      background: rgba(255, 248, 240, 0.94);
+      background: rgba(255, 251, 247, 0.96);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -253,12 +237,6 @@
       font-size: 24px;
       font-weight: 500;
       color: #3D1E3A;
-    }
-    @media (prefers-color-scheme: dark) {
-      .ring-avatar-inner {
-        background: #2A1335;
-        color: #FFF8F0;
-      }
     }
     .days-center {
       z-index: 1;
@@ -295,11 +273,11 @@
       margin-top: 10px;
     }
 
-    /* 4. Glass Cards (Exact token match: white 62%, blur 24, radius 28px) */
+    /* 4. Glass Cards (Soft milky Blush Ivory glass matching LiquidGlass.tsx) */
     .glass-card {
-      background: var(--glass);
-      backdrop-filter: blur(24px) saturate(165%);
-      -webkit-backdrop-filter: blur(24px) saturate(165%);
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 252, 249, 0.74) 100%);
+      backdrop-filter: blur(22px) saturate(155%);
+      -webkit-backdrop-filter: blur(22px) saturate(155%);
       border: 1px solid var(--glass-border);
       border-radius: 28px;
       box-shadow: var(--shadow);
@@ -336,17 +314,17 @@
       transform: scale(0.97);
     }
     .btn-primary {
-      background: linear-gradient(135deg, #E86A92 0%, #FF9E7A 100%);
+      background: linear-gradient(135deg, #F185A8 0%, #F9B29A 100%);
       color: #FFFFFF;
-      border: 1px solid rgba(255, 255, 255, 0.48);
-      box-shadow: 0 10px 26px rgba(232, 106, 146, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      box-shadow: 0 8px 22px rgba(232, 106, 146, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.52);
       margin-bottom: 11px;
     }
     .btn-glass {
       background: var(--glass-strong);
       color: var(--ink);
       border: 1px solid var(--glass-border);
-      box-shadow: 0 6px 16px rgba(180, 110, 130, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.94);
+      box-shadow: 0 6px 16px rgba(180, 110, 130, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.96);
     }
 
     /* 5. Two Heartbeats Card (Exact match to HomeScreen) */
@@ -368,8 +346,8 @@
       width: 28px;
       height: 28px;
       border-radius: 999px;
-      background: rgba(255, 248, 240, 0.92);
-      border: 1.5px solid #E86A92;
+      background: rgba(255, 250, 246, 0.96);
+      border: 1.5px solid #EE8BA9;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -380,7 +358,7 @@
     }
     .ms-dot.second {
       margin-left: -8px;
-      border-color: #F2A93B;
+      border-color: #F4BD70;
     }
     .hb-eyebrow {
       font-size: 10px;
@@ -443,9 +421,9 @@
       gap: 10px;
     }
     .menu-row-card {
-      background: var(--glass);
-      backdrop-filter: blur(22px) saturate(165%);
-      -webkit-backdrop-filter: blur(22px) saturate(165%);
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 252, 249, 0.72) 100%);
+      backdrop-filter: blur(22px) saturate(155%);
+      -webkit-backdrop-filter: blur(22px) saturate(155%);
       border: 1px solid var(--glass-border);
       border-radius: 24px;
       box-shadow: var(--shadow);
@@ -474,8 +452,8 @@
       width: 44px;
       height: 44px;
       border-radius: 999px;
-      background: linear-gradient(135deg, #FFD9E2, #FFE3C7);
-      border: 1px solid rgba(255, 255, 255, 0.94);
+      background: linear-gradient(135deg, rgba(255, 217, 226, 0.62), rgba(255, 227, 199, 0.54));
+      border: 1px solid rgba(255, 255, 255, 0.96);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -498,7 +476,7 @@
       width: 32px;
       height: 32px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.78);
+      background: rgba(255, 255, 255, 0.84);
       border: 1px solid rgba(255, 255, 255, 0.96);
       display: inline-flex;
       align-items: center;
@@ -506,30 +484,15 @@
       color: var(--muted);
       flex-shrink: 0;
     }
-    @media (prefers-color-scheme: dark) {
-      .chevron-circle {
-        background: rgba(255, 255, 255, 0.08);
-        border-color: rgba(255, 255, 255, 0.14);
-      }
-      .menu-icon-circle {
-        background: linear-gradient(135deg, rgba(232, 106, 146, 0.28), rgba(255, 158, 122, 0.18));
-        border-color: rgba(255, 255, 255, 0.16);
-      }
-    }
 
     /* Segmented setup tabs inside glass sheet */
     .seg {
       display: flex;
       padding: 5px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.45);
+      background: rgba(255, 248, 244, 0.72);
       border: 1px solid var(--glass-border);
       margin-bottom: 14px;
-    }
-    @media (prefers-color-scheme: dark) {
-      .seg {
-        background: rgba(255, 255, 255, 0.08);
-      }
     }
     .seg button {
       flex: 1;
@@ -544,9 +507,9 @@
       cursor: pointer;
     }
     .seg button.active {
-      background: linear-gradient(135deg, #E86A92 0%, #FF9E7A 100%);
+      background: linear-gradient(135deg, #F185A8 0%, #F9B29A 100%);
       color: #FFFFFF;
-      box-shadow: 0 4px 14px rgba(232, 106, 146, 0.28);
+      box-shadow: 0 4px 14px rgba(232, 106, 146, 0.18);
     }
     .steps-list {
       margin: 0;
@@ -576,21 +539,14 @@
       height: 70px;
       padding: 6px;
       border-radius: 35px;
-      background: rgba(255, 255, 255, 0.72);
-      backdrop-filter: blur(24px) saturate(165%);
-      -webkit-backdrop-filter: blur(24px) saturate(165%);
-      border: 1px solid rgba(255, 255, 255, 0.85);
-      box-shadow: 0 10px 28px rgba(180, 110, 130, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.94);
+      background: rgba(255, 255, 255, 0.84);
+      backdrop-filter: blur(24px) saturate(155%);
+      -webkit-backdrop-filter: blur(24px) saturate(155%);
+      border: 1px solid rgba(255, 255, 255, 0.94);
+      box-shadow: 0 10px 26px rgba(180, 110, 130, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.98);
       display: flex;
       align-items: center;
       gap: 4px;
-    }
-    @media (prefers-color-scheme: dark) {
-      .floating-dock {
-        background: rgba(38, 15, 49, 0.80);
-        border-color: rgba(255, 255, 255, 0.16);
-        box-shadow: 0 14px 36px rgba(9, 3, 14, 0.56), inset 0 1px 0 rgba(255, 224, 236, 0.20);
-      }
     }
     .dock-item {
       flex: 1;
@@ -611,9 +567,9 @@
       font-family: inherit;
     }
     .dock-item.active {
-      background: linear-gradient(135deg, #E86A92 0%, #FF9E7A 100%);
+      background: linear-gradient(135deg, #F185A8 0%, #F9B29A 100%);
       color: #FFFFFF;
-      box-shadow: 0 6px 18px rgba(232, 106, 146, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+      box-shadow: 0 6px 18px rgba(232, 106, 146, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.55);
       font-weight: 700;
     }
 
@@ -650,17 +606,17 @@
         <svg width="108" height="36" viewBox="0 0 124 44" fill="none" aria-label="US logo">
           <defs>
             <linearGradient id="ringL" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#E86A92" />
-              <stop offset="100%" stop-color="#FF9E7A" />
+              <stop offset="0%" stop-color="#EE87A7" />
+              <stop offset="100%" stop-color="#F9B39A" />
             </linearGradient>
             <linearGradient id="ringR" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#F2A93B" />
-              <stop offset="100%" stop-color="#E86A92" />
+              <stop offset="0%" stop-color="#F4BC6B" />
+              <stop offset="100%" stop-color="#EE87A7" />
             </linearGradient>
           </defs>
-          <circle cx="17" cy="22" r="12" fill="rgba(255, 217, 226, 0.35)" stroke="url(#ringL)" stroke-width="2.1" />
-          <circle cx="29" cy="22" r="12" fill="rgba(255, 227, 199, 0.32)" stroke="url(#ringR)" stroke-width="2.1" />
-          <path d="M23 26.2 C22.8 26 19.3 23.4 19.3 20.9 C19.3 19.5 20.3 18.5 21.6 18.5 C22.3 18.5 22.8 18.9 23 19.5 C23.2 18.9 23.7 18.5 24.4 18.5 C25.7 18.5 26.7 19.5 26.7 20.9 C26.7 23.4 23.2 26 23 26.2 Z" fill="#E86A92" />
+          <circle cx="17" cy="22" r="12" fill="rgba(255, 217, 226, 0.28)" stroke="url(#ringL)" stroke-width="2" />
+          <circle cx="29" cy="22" r="12" fill="rgba(255, 227, 199, 0.26)" stroke="url(#ringR)" stroke-width="2" />
+          <path d="M23 26.2 C22.8 26 19.3 23.4 19.3 20.9 C19.3 19.5 20.3 18.5 21.6 18.5 C22.3 18.5 22.8 18.9 23 19.5 C23.2 18.9 23.7 18.5 24.4 18.5 C25.7 18.5 26.7 19.5 26.7 20.9 C26.7 23.4 23.2 26 23 26.2 Z" fill="#EC80A2" />
           <path d="M52 10 V25.5 C52 31.6 56.5 35.6 62.5 35.6 C68.5 35.6 73 31.6 73 25.5 V10" stroke="currentColor" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round" />
           <path d="M48.5 10 H55.5 M69.5 10 H76.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
           <path d="M102.5 13.8 C101.2 10.6 97.6 9.2 93.2 9.4 C87.8 9.6 84 12.6 84 16.4 C84 20.4 88 21.6 93.6 22.7 C99.2 23.8 103.5 25.3 103.5 29.7 C103.5 33.7 99.1 36.2 93.2 36 C88 35.8 84.4 33.8 83.2 30.8" stroke="currentColor" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round" />
@@ -718,7 +674,7 @@
         <span>DAYS OF US</span>
         <span class="days-eyebrow-line"></span>
       </div>
-      <div style="margin-top:4px; color:#E86A92; font-size:11px;">♥</div>
+      <div style="margin-top:4px; color:#EC80A2; font-size:11px;">♥</div>
 
       <div class="days-arc-stage">
         <svg class="days-arc-svg" viewBox="0 0 220 50" fill="none">
@@ -772,8 +728,8 @@
       </div>
 
       <svg class="hb-svg" width="84" height="74" viewBox="0 0 120 108" fill="none">
-        <path d="M60 95 C60 95 16 67 16 37 C16 21 28.5 11 41.5 11 C50 11 56.8 15.6 60 22.2 C63.2 15.6 70 11 78.5 11 C91.5 11 104 21 104 37 C104 67 60 95 60 95 Z" stroke="#E28B82" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="rgba(232,106,146,0.06)" />
-        <path d="M8 54 H39 L45 44 L51 64 L57 34 L63 72 L69 48 L74 54 H112" stroke="#E28B82" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M60 95 C60 95 16 67 16 37 C16 21 28.5 11 41.5 11 C50 11 56.8 15.6 60 22.2 C63.2 15.6 70 11 78.5 11 C91.5 11 104 21 104 37 C104 67 60 95 60 95 Z" stroke="#DF9CA4" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="rgba(255,217,226,0.16)" />
+        <path d="M8 54 H39 L45 44 L51 64 L57 34 L63 72 L69 48 L74 54 H112" stroke="#DF9CA4" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
 
       <h2 id="hb-title" class="hb-title">Feel my heartbeat</h2>
