@@ -88,7 +88,7 @@ export function PwaShellBridge() {
   const recentNotifications = usePaginatedQuery(
     api.notifications.listNotifications,
     live.isLive && live.spaceId ? { spaceId: live.spaceId } : "skip",
-    { initialNumItems: 10 },
+    { initialNumItems: 5 },
   );
 
   useEffect(() => {

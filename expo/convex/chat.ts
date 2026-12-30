@@ -98,8 +98,15 @@ export const setTyping = mutation({
       .unique();
     const typingUntil = args.typing ? now + 6000 : undefined;
     if (existing) {
+      // Skip redundant presence writes so typing doesn't re-trigger reactive queries on every keystroke.
+      if (args.typing && existing.typingUntil && existing.typingUntil > now + 3500) {
+        return { ok: true };
+      }
+      if (!args.typing && !existing.typingUntil) {
+        return { ok: true };
+      }
       await ctx.db.patch(existing._id, { typingUntil });
-    } else {
+    } else if (args.typing) {
       await ctx.db.insert("presence", {
         spaceId: args.spaceId,
         userId,
@@ -436,7 +443,7 @@ export const markSeen = mutation({
         .query("notifications")
         .withIndex("by_recipient_created", (q) => q.eq("recipientId", userId))
         .order("desc")
-        .take(40),
+        .take(10),
     ]);
     const canSendReceipt = !prefs || prefs.readReceiptsEnabled;
     const now = Date.now();

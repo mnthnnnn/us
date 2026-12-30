@@ -46,7 +46,7 @@ function useChatPaginatedQuery(spaceId: Id<"spaces"> | undefined) {
   return usePaginatedQuery(
     api.chat.listMessages,
     spaceId ? { spaceId } : "skip",
-    { initialNumItems: 20 },
+    { initialNumItems: 12 },
   );
 }
 

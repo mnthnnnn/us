@@ -1067,10 +1067,14 @@ export function ChatScreen() {
       return;
     }
     if (isFocused && live.spaceId) {
-      if (enteredSpaceMarkRef.current !== live.spaceId) {
+      const firstEnter = enteredSpaceMarkRef.current !== live.spaceId;
+      if (firstEnter) {
         enteredSpaceMarkRef.current = live.spaceId;
+        syncSeenReceipts(true);
+      } else {
+        // After initial entry, only invoke markSeen when partner actually has unseen messages.
+        syncSeenReceipts(false);
       }
-      syncSeenReceipts(true);
     }
   }, [isFocused, isLive, live.spaceId, markDemoChatSeen, syncSeenReceipts]);
 
