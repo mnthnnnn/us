@@ -1,8 +1,8 @@
 import { useMutation, useQuery } from "convex/react";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { createElement, useState } from "react";
+import { Platform, Pressable, Text, View } from "react-native";
 
 import { ProgressRing } from "@/components/native/ProgressRing";
 import { DuskPhotoFrame, GlassPill, GlassSheet } from "@/components/ui/LiquidGlass";
@@ -75,10 +75,20 @@ export default function AddMemoryScreen() {
     try {
       if (isClip) {
         const clip = await pickAndCompressClip();
-        if (clip) setPreparedClip(clip);
+        if (clip) {
+          setPreparedClip(clip);
+          if (!title.trim()) {
+            setTitle(`Our clip · ${new Date().toLocaleDateString([], { month: "short", day: "numeric" })}`);
+          }
+        }
       } else {
         const photo = await pickAndCompressPhoto(keepOriginal);
-        if (photo) setPreparedPhoto(photo);
+        if (photo) {
+          setPreparedPhoto(photo);
+          if (!title.trim()) {
+            setTitle(`Moment · ${new Date().toLocaleDateString([], { month: "short", day: "numeric" })}`);
+          }
+        }
       }
       tick();
     } catch (e) {
@@ -299,14 +309,31 @@ export default function AddMemoryScreen() {
 
             {preparedClip ? (
               <View className="gap-2 rounded-control bg-white/10 p-3">
-                <Image
-                  source={{ uri: preparedClip.posterUri }}
-                  contentFit="cover"
-                  style={{ width: "100%", height: 160, borderRadius: 14 }}
-                />
-                <Text className="text-[12px] text-muted-foreground">
-                  Clip prepared: {preparedClip.width}x{preparedClip.height} ·{" "}
-                  {preparedClip.durationSec}s · {(preparedClip.bytes / (1024 * 1024)).toFixed(2)} MB
+                {Platform.OS === "web" ? (
+                  createElement("video", {
+                    src: preparedClip.uri,
+                    poster: preparedClip.posterUri,
+                    controls: true,
+                    playsInline: true,
+                    muted: true,
+                    style: {
+                      width: "100%",
+                      height: 200,
+                      borderRadius: 14,
+                      objectFit: "cover",
+                      backgroundColor: "#160A1E",
+                    },
+                  })
+                ) : (
+                  <Image
+                    source={{ uri: preparedClip.posterUri }}
+                    contentFit="cover"
+                    style={{ width: "100%", height: 180, borderRadius: 14 }}
+                  />
+                )}
+                <Text className="text-[12px] font-medium text-foreground">
+                  Ready · {preparedClip.width}x{preparedClip.height} · {preparedClip.durationSec}s ·{" "}
+                  {(preparedClip.bytes / (1024 * 1024)).toFixed(2)} MB · by {live.selfName || "You"}
                 </Text>
               </View>
             ) : null}

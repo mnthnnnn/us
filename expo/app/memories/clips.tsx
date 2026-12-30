@@ -4,7 +4,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Modal,
@@ -43,7 +43,83 @@ import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib
 import { useLiveUs } from "@/lib/useLiveUs";
 import { useR2Urls } from "@/lib/useR2Urls";
 
+function WebClipVideo({
+  videoUrl,
+  posterUrl,
+  paused,
+  muted,
+}: {
+  videoUrl: string;
+  posterUrl?: string;
+  paused: boolean;
+  muted: boolean;
+}) {
+  const videoRef = useRef<{
+    paused: boolean;
+    muted: boolean;
+    play: () => Promise<void>;
+    pause: () => void;
+  } | null>(null);
+
+  const attachRef = useCallback((node: unknown) => {
+    videoRef.current = node as typeof videoRef.current;
+  }, []);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.muted = muted;
+  }, [muted]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (paused) {
+      v.pause();
+    } else {
+      void v.play().catch(() => {});
+    }
+  }, [paused, videoUrl]);
+
+  return createElement("video", {
+    ref: attachRef,
+    src: videoUrl,
+    poster: posterUrl,
+    playsInline: true,
+    loop: true,
+    autoPlay: !paused,
+    muted,
+    controls: true,
+    preload: "metadata",
+    style: {
+      position: "absolute",
+      inset: 0,
+      width: "100%",
+      height: "100%",
+      objectFit: "cover",
+      backgroundColor: "#160A1E",
+    },
+  });
+}
+
 function ClipVideoPlayer({
+  videoUrl,
+  posterUrl,
+  paused,
+  muted,
+}: {
+  videoUrl: string;
+  posterUrl?: string;
+  paused: boolean;
+  muted: boolean;
+}) {
+  if (Platform.OS === "web") {
+    return <WebClipVideo videoUrl={videoUrl} posterUrl={posterUrl} paused={paused} muted={muted} />;
+  }
+  return <NativeClipVideoPlayer videoUrl={videoUrl} posterUrl={posterUrl} paused={paused} muted={muted} />;
+}
+
+function NativeClipVideoPlayer({
   videoUrl,
   posterUrl,
   paused,
@@ -126,38 +202,47 @@ export default function ClipsFeedScreen() {
 
   const clipsList = useMemo(() => {
     if (isLive) {
-      return liveClipsPaginated.results.map((c) => ({
-        id: c._id as string,
-        title: c.caption || "Clip moment",
-        caption: c.caption,
-        addedBy: c.authorId === live.userId ? live.selfName : live.partnerName,
-        dateLabel: new Date(c.createdAt).toLocaleDateString([], { month: "short", day: "numeric" }),
-        durationLabel: `0:${String(Math.round(c.durationSec)).padStart(2, "0")}`,
-        collection: "Clips",
-        tags: c.tags,
-        videoUrl: signedUrls[c.r2Key],
-        posterUrl: signedUrls[c.posterR2Key],
-        blurDataUrl: undefined as string | undefined,
-        clipComments: c.comments.map((cm) => ({
-          id: cm._id as string,
-          author: cm.authorId === live.userId ? live.selfName : live.partnerName,
-          text: cm.body,
-          timeLabel: new Date(cm.createdAt).toLocaleTimeString([], {
-            hour: "numeric",
-            minute: "2-digit",
-          }),
-        })),
-        isLiveItem: true,
-        imageKey: "memory" as const,
-        isFavourite: false,
-        reaction: undefined,
-      }));
+      return liveClipsPaginated.results.map((c) => {
+        const sizeMb =
+          c.bytes >= 1024 * 1024
+            ? `${(c.bytes / (1024 * 1024)).toFixed(1)} MB`
+            : `${Math.max(1, Math.round(c.bytes / 1024))} KB`;
+        return {
+          id: c._id as string,
+          title: c.caption || "Clip moment",
+          caption: c.caption,
+          addedBy:
+            c.authorName || (c.authorId === live.userId ? live.selfName : live.partnerName),
+          sizeLabel: sizeMb,
+          dateLabel: new Date(c.createdAt).toLocaleDateString([], { month: "short", day: "numeric" }),
+          durationLabel: `0:${String(Math.round(c.durationSec)).padStart(2, "0")}`,
+          collection: "Clips",
+          tags: c.tags,
+          videoUrl: signedUrls[c.r2Key],
+          posterUrl: signedUrls[c.posterR2Key],
+          blurDataUrl: undefined as string | undefined,
+          clipComments: c.comments.map((cm) => ({
+            id: cm._id as string,
+            author: cm.authorId === live.userId ? live.selfName : live.partnerName,
+            text: cm.body,
+            timeLabel: new Date(cm.createdAt).toLocaleTimeString([], {
+              hour: "numeric",
+              minute: "2-digit",
+            }),
+          })),
+          isLiveItem: true,
+          imageKey: "memory" as const,
+          isFavourite: false,
+          reaction: undefined,
+        };
+      });
     }
 
     const userClips = state.memories
       .filter((m) => m.isClip)
       .map((m) => ({
         ...m,
+        sizeLabel: undefined as string | undefined,
         videoUrl: m.localVideoUri,
         posterUrl: m.localPosterUri ?? m.localPhotoUri,
         blurDataUrl: undefined as string | undefined,
@@ -170,6 +255,7 @@ export default function ClipsFeedScreen() {
         title: idx === 0 ? "Just the two of us" : c.caption,
         caption: c.caption,
         addedBy: (idx % 2 === 0 ? "Manthan" : "Saee") as "Manthan" | "Saee",
+        sizeLabel: undefined as string | undefined,
         dateLabel: new Date(c.capturedAt).toLocaleDateString([], { month: "short", day: "numeric" }),
         durationLabel: `0:${String(Math.max(1, c.durationSec)).padStart(2, "0")}`,
         collection: "Our Clips",
@@ -363,6 +449,20 @@ export default function ClipsFeedScreen() {
                 className="px-5 pt-16"
                 style={{ paddingBottom: Math.max(30, insets.bottom + 18) }}
               >
+                <View className="mb-3 self-start flex-row items-center gap-2 rounded-full bg-black/55 px-3 py-1.5">
+                  <View
+                    className="h-5 w-5 items-center justify-center rounded-full"
+                    style={{ backgroundColor: colors.rose }}
+                  >
+                    <Text className="text-[10px] font-bold text-white">
+                      {item.addedBy.slice(0, 1).toUpperCase()}
+                    </Text>
+                  </View>
+                  <Text className="text-[12px] font-semibold text-[#FFF8F0]">
+                    Uploaded by {item.addedBy}
+                    {item.sizeLabel ? ` · ${item.sizeLabel}` : ""}
+                  </Text>
+                </View>
                 <View className="flex-row items-end justify-between gap-4">
                   <View className="flex-1 gap-1.5">
                     <Text className="text-[11px] font-semibold tracking-[1.4px] text-marigold" style={tabularNums}>

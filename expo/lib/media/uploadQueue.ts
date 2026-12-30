@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const QUEUE_KEY = "us.r2.upload-queue.v1";
-const MULTIPART_THRESHOLD_BYTES = 5 * 1024 * 1024;
+const MULTIPART_THRESHOLD_BYTES = 12 * 1024 * 1024;
 const PART_SIZE_BYTES = 5 * 1024 * 1024;
 
 export interface QueuedMediaUpload {
@@ -122,7 +122,50 @@ export async function uploadFileToSignedR2Url(params: {
 }): Promise<void> {
   const res = await fetch(params.localUri);
   const blob = await res.blob();
-  params.onProgress?.(0.25);
+  params.onProgress?.(0.08);
+
+  // Use XMLHttpRequest on web when available for real byte-level 0->100% upload progress.
+  type XhrCtor = new () => {
+    open: (m: string, u: string) => void;
+    setRequestHeader: (k: string, v: string) => void;
+    send: (b: unknown) => void;
+    abort: () => void;
+    status: number;
+    upload?: { onprogress?: (ev: { lengthComputable: boolean; loaded: number; total: number }) => void };
+    onload?: () => void;
+    onerror?: () => void;
+    onabort?: () => void;
+  };
+  const Xhr = (globalThis as unknown as { XMLHttpRequest?: XhrCtor }).XMLHttpRequest;
+  if (typeof Xhr === "function") {
+    await new Promise<void>((resolve, reject) => {
+      const xhr = new Xhr();
+      xhr.open("PUT", params.uploadUrl);
+      xhr.setRequestHeader("Content-Type", params.mimeType);
+      if (xhr.upload) {
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            params.onProgress?.(0.1 + 0.88 * Math.min(1, ev.loaded / ev.total));
+          }
+        };
+      }
+      if (params.signal) {
+        params.signal.addEventListener("abort", () => xhr.abort(), { once: true });
+      }
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          params.onProgress?.(1);
+          resolve();
+        } else {
+          reject(new Error(`R2 upload failed with status ${xhr.status}`));
+        }
+      };
+      xhr.onerror = () => reject(new Error("Network error during upload — tap retry."));
+      xhr.onabort = () => reject(new Error("Upload cancelled."));
+      xhr.send(blob);
+    });
+    return;
+  }
 
   const putRes = await fetch(params.uploadUrl, {
     method: "PUT",

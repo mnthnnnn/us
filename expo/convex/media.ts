@@ -422,6 +422,7 @@ export const inspectBucketStorage = internalAction({
   args: {
     cleanSyntheticTestObjects: v.optional(v.boolean()),
     targetSpaceId: v.optional(v.string()),
+    includeAllObjects: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
@@ -437,11 +438,13 @@ export const inspectBucketStorage = internalAction({
     deletedBytes: number;
     spaceTotalBytes: number;
     spaceObjects: { key: string; category: string; bytes: number }[];
+    clipDetails?: { clipId: string; spaceId: string; authorId: string; authorName: string; bytes: number; durationSec: number; mimeType: string; r2Key: string; caption: string; createdAt: number }[];
   }> => {
     const cfg = getR2Config();
     const dbStats = (await ctx.runQuery(internal.media.countDbSpacesAndMedia, {})) as {
       spacesCount: number;
       referencedR2Keys: string[];
+      clipDetails?: { clipId: string; spaceId: string; authorId: string; authorName: string; bytes: number; durationSec: number; mimeType: string; r2Key: string; caption: string; createdAt: number }[];
     };
     const [mediaObjects, backupObjects] = await Promise.all([
       listR2Objects({ bucket: cfg.mediaBucket, config: cfg }),
@@ -486,15 +489,16 @@ export const inspectBucketStorage = internalAction({
       : [mediaObjects, backupObjects];
 
     const targetPrefix = args.targetSpaceId ? `spaces/${args.targetSpaceId}/` : null;
-    const spaceObjects = targetPrefix
-      ? afterMedia
-          .filter((o) => o.key.startsWith(targetPrefix))
-          .map((o) => ({
-            key: o.key,
-            category: o.key.split("/")[2] ?? "other",
-            bytes: o.bytes,
-          }))
-      : [];
+    const spaceObjects = (targetPrefix
+      ? afterMedia.filter((o) => o.key.startsWith(targetPrefix))
+      : args.includeAllObjects
+        ? afterMedia
+        : []
+    ).map((o) => ({
+      key: o.key,
+      category: o.key.split("/")[2] ?? "other",
+      bytes: o.bytes,
+    }));
 
     return {
       mediaCount: afterMedia.length,
@@ -507,6 +511,7 @@ export const inspectBucketStorage = internalAction({
       deletedBytes,
       spaceTotalBytes: spaceObjects.reduce((a, b) => a + b.bytes, 0),
       spaceObjects,
+      clipDetails: args.includeAllObjects ? dbStats.clipDetails : undefined,
     };
   },
 });
@@ -520,6 +525,7 @@ export const countDbSpacesAndMedia = internalQuery({
     const clips = await ctx.db.query("clips").take(500);
     const windows = await ctx.db.query("littleWindows").take(200);
     const messages = await ctx.db.query("messages").take(500);
+    const profileByUserId = new Map(profiles.map((p) => [p.userId, p]));
     const referenced = new Set<string>();
     for (const p of profiles) {
       if (p.avatarR2Key) referenced.add(p.avatarR2Key);
@@ -540,9 +546,22 @@ export const countDbSpacesAndMedia = internalQuery({
       if (msg.r2Key) referenced.add(msg.r2Key);
       if (msg.thumbR2Key) referenced.add(msg.thumbR2Key);
     }
+    const clipDetails = clips.map((c) => ({
+      clipId: String(c._id),
+      spaceId: String(c.spaceId),
+      authorId: String(c.authorId),
+      authorName: profileByUserId.get(c.authorId)?.displayName ?? "Unknown",
+      bytes: c.bytes,
+      durationSec: c.durationSec,
+      mimeType: c.mimeType,
+      r2Key: c.r2Key,
+      caption: c.caption,
+      createdAt: c.createdAt,
+    }));
     return {
       spacesCount: spaces.length,
       referencedR2Keys: [...referenced],
+      clipDetails,
     };
   },
 });

@@ -206,11 +206,26 @@ export const listClips = query({
   },
   handler: async (ctx, args) => {
     await requireMember(ctx, args.spaceId, { allowDisconnectedRead: true });
-    const page = await ctx.db
-      .query("clips")
-      .withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId))
-      .order("desc")
-      .paginate(args.paginationOpts);
+    const [page, members] = await Promise.all([
+      ctx.db
+        .query("clips")
+        .withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId))
+        .order("desc")
+        .paginate(args.paginationOpts),
+      ctx.db
+        .query("spaceMembers")
+        .withIndex("by_space", (q) => q.eq("spaceId", args.spaceId))
+        .take(4),
+    ]);
+
+    const profiles = await Promise.all(
+      members.map((m) =>
+        ctx.db.query("profiles").withIndex("by_user", (q) => q.eq("userId", m.userId)).unique(),
+      ),
+    );
+    const profileMap = new Map(
+      profiles.filter((p): p is NonNullable<typeof p> => Boolean(p)).map((p) => [p.userId, p]),
+    );
 
     const enriched = await Promise.all(
       page.page.map(async (clip) => {
@@ -219,7 +234,13 @@ export const listClips = query({
           .withIndex("by_clip_created", (q) => q.eq("clipId", clip._id))
           .order("asc")
           .take(20);
-        return { ...clip, comments };
+        const authorProf = profileMap.get(clip.authorId);
+        return {
+          ...clip,
+          authorName: authorProf?.displayName ?? null,
+          authorAvatarR2Key: authorProf?.avatarR2Key ?? null,
+          comments,
+        };
       }),
     );
     return { ...page, page: enriched };

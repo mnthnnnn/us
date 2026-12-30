@@ -459,14 +459,24 @@ export function MemoriesScreen() {
                               style={StyleSheet.absoluteFill}
                             />
                             {item.kind === "clip" ? (
-                              <View className="absolute left-3.5 top-3.5 flex-row items-center gap-1.5 rounded-full bg-black/45 px-3 py-1">
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`Watch clip uploaded by ${addedByLabel}`}
+                                onPress={() => {
+                                  tick();
+                                  router.push("/memories/clips");
+                                }}
+                                className="absolute left-3.5 top-3.5 flex-row items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5"
+                              >
                                 <SymbolView
                                   {...symbolProps("play.fill")}
                                   size={12}
                                   tintColor="#FFF8F0"
                                 />
-                                <Text className="text-[11.5px] font-medium text-[#FFF8F0]">Clip</Text>
-                              </View>
+                                <Text className="text-[11.5px] font-semibold text-[#FFF8F0]">
+                                  Watch clip · By {addedByLabel}
+                                </Text>
+                              </Pressable>
                             ) : null}
                             {item.isFavourite ? (
                               <View className="absolute right-3.5 top-3.5 h-8 w-8 items-center justify-center rounded-full bg-black/45">
@@ -499,6 +509,13 @@ export function MemoriesScreen() {
                             Kept in {collectionLabel} · by {addedByLabel}
                           </Text>
                           <View className="flex-row gap-2">
+                            {item.kind === "clip" ? (
+                              <QuietAction
+                                label="Watch clip"
+                                icon="play.fill"
+                                onPress={() => router.push("/memories/clips")}
+                              />
+                            ) : null}
                             <QuietAction
                               label={item.isFavourite ? "Favourited" : "Favourite"}
                               icon={item.isFavourite ? "heart.fill" : "heart"}

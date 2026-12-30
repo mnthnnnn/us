@@ -3,7 +3,7 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -80,7 +80,9 @@ interface DiaryDisplayItem {
   voiceDurationSec?: number;
   r2Key?: string;
   thumbR2Key?: string;
+  videoR2Key?: string;
   imgUrl: string | null;
+  videoUrl?: string | null;
   previewKey?: "memory" | "saee" | "manthan";
   authorName: string;
   canEdit: boolean;
@@ -210,6 +212,8 @@ export default function OurDiaryScreen() {
   const [confirmDeleteItem, setConfirmDeleteItem] = useState<DiaryDisplayItem | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [playingVideoItem, setPlayingVideoItem] = useState<DiaryDisplayItem | null>(null);
+  const [preparingClip, setPreparingClip] = useState(false);
   const [sharedToastId, setSharedToastId] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
 
@@ -243,6 +247,7 @@ export default function OurDiaryScreen() {
       : "skip",
   );
   const addDiaryLive = useMutation(api.diary.addDiaryEntry);
+  const addClipLive = useMutation(api.memories.addClip);
   const updateDiaryLive = useMutation(api.diary.updateDiaryEntry);
   const deleteDiaryLive = useMutation(api.diary.deleteDiaryEntry);
   const toggleHeartLive = useMutation(api.diary.toggleDiaryHeart);
@@ -251,7 +256,7 @@ export default function OurDiaryScreen() {
   const r2Urls = useR2Urls(
     live.spaceId,
     useMemo(
-      () => (liveEntries ?? []).flatMap((e) => [e.thumbR2Key, e.r2Key, e.voiceR2Key]),
+      () => (liveEntries ?? []).flatMap((e) => [e.thumbR2Key, e.r2Key, e.videoR2Key, e.voiceR2Key]),
       [liveEntries],
     ),
   );
@@ -274,7 +279,9 @@ export default function OurDiaryScreen() {
         voiceDurationSec: e.voiceDurationSec,
         r2Key: e.r2Key,
         thumbR2Key: e.thumbR2Key,
+        videoR2Key: e.videoR2Key,
         imgUrl: (e.thumbR2Key && r2Urls[e.thumbR2Key]) || (e.r2Key && r2Urls[e.r2Key]) || null,
+        videoUrl: e.videoR2Key ? (r2Urls[e.videoR2Key] ?? null) : null,
         previewKey: undefined,
         authorName: e.authorId === live.userId ? live.selfName : live.partnerName,
         canEdit: Boolean(e.canEdit),
@@ -533,6 +540,7 @@ export default function OurDiaryScreen() {
 
   const handlePickClip = async () => {
     setComposeErr(null);
+    setPreparingClip(true);
     try {
       const picked = await pickAndCompressClip();
       if (!picked) {
@@ -541,10 +549,15 @@ export default function OurDiaryScreen() {
       }
       setPreparedClipObj(picked);
       setPreparedPhotoObj(null);
+      if (!entryTitle.trim()) {
+        setEntryTitle(`Our clip · ${new Date().toLocaleDateString([], { month: "short", day: "numeric" })}`);
+      }
       success();
     } catch (e) {
       softErrorHaptic();
       setComposeErr(e instanceof Error ? e.message : "Could not load that video. Please try again.");
+    } finally {
+      setPreparingClip(false);
     }
   };
 
@@ -635,6 +648,17 @@ export default function OurDiaryScreen() {
           );
           r2Key = res.r2Key;
           thumbR2Key = res.posterR2Key;
+          await addClipLive({
+            spaceId: live.spaceId,
+            r2Key: res.r2Key,
+            posterR2Key: res.posterR2Key,
+            mimeType: preparedClipObj.mimeType,
+            bytes: res.bytes,
+            durationSec: preparedClipObj.durationSec,
+            width: preparedClipObj.width,
+            height: preparedClipObj.height,
+            caption,
+          });
         } else if (composeMode === "voice" && recordedVoice) {
           const vRes = await uploader.uploadVoice(recordedVoice);
           voiceR2Key = vRes.r2Key;
@@ -1101,12 +1125,24 @@ export default function OurDiaryScreen() {
                           {hasPhoto ? (
                             <Pressable
                               onPress={() => {
+                                tick();
+                                if (item.sourceKind === "clip") {
+                                  if (item.videoUrl) {
+                                    setPlayingVideoItem(item);
+                                  } else {
+                                    router.push("/memories/clips");
+                                  }
+                                  return;
+                                }
                                 if (pIndex >= 0) {
-                                  tick();
                                   setLightboxIdx(pIndex);
                                 }
                               }}
-                              accessibilityLabel={`Open photo ${item.title}`}
+                              accessibilityLabel={
+                                item.sourceKind === "clip"
+                                  ? `Play clip ${item.title} by ${item.authorName}`
+                                  : `Open photo ${item.title}`
+                              }
                             >
                               <DuskPhotoFrame
                                 source={item.imgUrl ? { uri: item.imgUrl } : null}
@@ -1120,14 +1156,18 @@ export default function OurDiaryScreen() {
                                     position: "absolute",
                                     bottom: 10,
                                     left: 10,
-                                    backgroundColor: "rgba(27,14,34,0.68)",
+                                    backgroundColor: "rgba(27,14,34,0.74)",
                                     borderRadius: 999,
-                                    paddingHorizontal: 10,
-                                    paddingVertical: 4,
+                                    paddingHorizontal: 12,
+                                    paddingVertical: 5,
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    gap: 6,
                                   }}
                                 >
-                                  <Text className="text-[11px] font-semibold text-[#FFF8F0]">
-                                    Clip · Tap to open
+                                  <SymbolView {...symbolProps("play.fill")} size={11} tintColor="#FFF8F0" />
+                                  <Text className="text-[11.5px] font-semibold text-[#FFF8F0]">
+                                    Video · By {item.authorName} · Tap to play
                                   </Text>
                                 </View>
                               ) : null}
@@ -1166,8 +1206,8 @@ export default function OurDiaryScreen() {
                                 {item.caption}
                               </Text>
                             ) : null}
-                            <Text className="mt-0.5 text-[12px] text-muted-foreground">
-                              {item.authorName}
+                            <Text className="mt-0.5 text-[12px] font-medium text-muted-foreground">
+                              Uploaded by {item.authorName}
                               {item.placeLabel ? ` · ${item.placeLabel}` : ""}
                             </Text>
                           </View>
@@ -1386,14 +1426,41 @@ export default function OurDiaryScreen() {
             {composeMode === "clip" ? (
               <View className="gap-2">
                 <QuietAction
-                  label={preparedClipObj ? "Change video" : "Choose a video (720p max)"}
+                  label={
+                    preparingClip
+                      ? "Reading video..."
+                      : preparedClipObj
+                        ? "Change video"
+                        : "Choose a video (<=720p)"
+                  }
                   icon="video"
-                  onPress={handlePickClip}
+                  onPress={() => {
+                    if (!preparingClip) void handlePickClip();
+                  }}
                 />
                 {preparedClipObj ? (
-                  <Text className="text-[12.5px] font-medium text-foreground" style={tabularNums}>
-                    Video ready · {Math.max(1, Math.round(preparedClipObj.bytes / (1024 * 1024)))} MB
-                  </Text>
+                  <View className="gap-2">
+                    {Platform.OS === "web" ? (
+                      createElement("video", {
+                        src: preparedClipObj.uri,
+                        poster: preparedClipObj.posterUri,
+                        controls: true,
+                        playsInline: true,
+                        muted: true,
+                        style: {
+                          width: "100%",
+                          height: 170,
+                          borderRadius: 16,
+                          objectFit: "cover",
+                          backgroundColor: "#160A1E",
+                        },
+                      })
+                    ) : null}
+                    <Text className="text-[12.5px] font-medium text-foreground" style={tabularNums}>
+                      Video ready · {(preparedClipObj.bytes / (1024 * 1024)).toFixed(2)} MB ·{" "}
+                      {preparedClipObj.durationSec}s
+                    </Text>
+                  </View>
                 ) : null}
               </View>
             ) : null}
@@ -1706,6 +1773,54 @@ export default function OurDiaryScreen() {
                 </View>
               </View>
             </>
+          ) : null}
+        </View>
+      </Modal>
+
+      {/* Fullscreen Video Player Modal for Diary Clips */}
+      <Modal
+        visible={Boolean(playingVideoItem)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPlayingVideoItem(null)}
+      >
+        <View className="flex-1 justify-between bg-black/95 px-4 pb-8 pt-12">
+          <View className="flex-row items-center justify-between">
+            <View className="flex-1 pr-3">
+              <Text className="text-[12px] font-semibold text-marigold">
+                Uploaded by {playingVideoItem?.authorName ?? "You"} · {playingVideoItem?.dateIso}
+              </Text>
+              <Text className="mt-0.5 font-display text-[20px] text-[#FFF8F0]" numberOfLines={1}>
+                {playingVideoItem?.title}
+              </Text>
+            </View>
+            <GlassPill onPress={() => setPlayingVideoItem(null)} className="h-11 px-4">
+              <Text className="text-[14px] font-semibold text-[#FFF8F0]">Close</Text>
+            </GlassPill>
+          </View>
+
+          {playingVideoItem?.videoUrl ? (
+            <View className="my-4 flex-1 items-center justify-center overflow-hidden rounded-[22px]">
+              {Platform.OS === "web" ? (
+                createElement("video", {
+                  src: playingVideoItem.videoUrl,
+                  poster: playingVideoItem.imgUrl ?? undefined,
+                  controls: true,
+                  autoPlay: true,
+                  playsInline: true,
+                  style: { width: "100%", height: "100%", objectFit: "contain" },
+                })
+              ) : (
+                <QuietAction
+                  label="Open in Clips Feed"
+                  icon="play.fill"
+                  onPress={() => {
+                    setPlayingVideoItem(null);
+                    router.push("/memories/clips");
+                  }}
+                />
+              )}
+            </View>
           ) : null}
         </View>
       </Modal>

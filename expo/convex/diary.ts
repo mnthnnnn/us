@@ -29,6 +29,7 @@ export interface UnifiedDiaryEntry {
   createdAt: number;
   r2Key?: string;
   thumbR2Key?: string;
+  videoR2Key?: string;
   voiceR2Key?: string;
   voiceDurationSec?: number;
   sticker?: string;
@@ -88,19 +89,21 @@ export const listUnifiedDiary = query({
 
     for (const d of directEntries) {
       const lovedIds = d.lovedByUserIds ?? [];
+      const isClip = d.kind === "clip";
       items.push({
         id: `diary-${d._id}`,
         rawId: d._id,
         sourceTable: "diaryEntries",
-        sourceKind: d.kind === "doodle" ? "doodle" : "diary",
+        sourceKind: d.kind === "doodle" ? "doodle" : isClip ? "clip" : "diary",
         title: d.title,
         caption: d.caption,
         authorId: d.authorId,
         dateIso: d.dateIso,
         monthKey: d.dateIso.slice(0, 7),
         createdAt: d.createdAt,
-        r2Key: d.r2Key,
+        r2Key: isClip ? d.thumbR2Key : d.r2Key,
         thumbR2Key: d.thumbR2Key,
+        videoR2Key: isClip ? d.r2Key : undefined,
         voiceR2Key: d.voiceR2Key,
         voiceDurationSec: d.voiceDurationSec,
         sticker: d.sticker,
@@ -114,7 +117,7 @@ export const listUnifiedDiary = query({
     }
 
     for (const m of memories) {
-      if (m.tags.includes("doodle")) continue;
+      if (m.tags.includes("doodle") || m.kind === "clip") continue;
       const dateIso = toIsoDay(m.takenAt);
       items.push({
         id: `mem-${m._id}`,
@@ -150,6 +153,7 @@ export const listUnifiedDiary = query({
         createdAt: c.createdAt,
         r2Key: c.posterR2Key,
         thumbR2Key: c.posterR2Key,
+        videoR2Key: c.r2Key,
         canEdit: false,
         canDelete: false,
         lovedByMe: false,

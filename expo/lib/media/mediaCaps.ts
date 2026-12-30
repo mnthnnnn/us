@@ -21,9 +21,9 @@ export const MEDIA_CAPS = {
   clip: {
     maxHeightPx: 720,
     webTargetShortEdgePx: 540,
-    maxBitrateBps: 650_000,
+    maxBitrateBps: 750_000,
     audioBitrateBps: 48_000,
-    compactKeepMb: 2 * 1024 * 1024,
+    compactKeepMb: 8 * 1024 * 1024,
     maxDurationSec: 120,
     maxUploadBytes: 12 * 1024 * 1024,
   },

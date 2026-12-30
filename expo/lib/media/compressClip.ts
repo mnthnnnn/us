@@ -19,6 +19,7 @@ export interface PreparedClip {
 
 interface DomVideo {
   muted: boolean;
+  defaultMuted: boolean;
   playsInline: boolean;
   crossOrigin: string | null;
   src: string;
@@ -28,6 +29,7 @@ interface DomVideo {
   currentTime: number;
   paused: boolean;
   ended: boolean;
+  setAttribute?: (k: string, v: string) => void;
   play: () => Promise<void>;
   pause: () => void;
   addEventListener: (ev: string, cb: () => void, opts?: { once?: boolean }) => void;
@@ -90,6 +92,7 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
   width?: number;
   height?: number;
   durationSec?: number;
+  mimeType?: string;
 }): Promise<PreparedClip | null> {
   if (Platform.OS !== "web") return null;
   const g = globalThis as unknown as DomWin;
@@ -97,20 +100,28 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
 
   const video = g.document.createElement("video") as DomVideo;
   video.muted = true;
+  video.defaultMuted = true;
   video.playsInline = true;
+  video.setAttribute?.("muted", "");
+  video.setAttribute?.("playsinline", "");
   video.crossOrigin = "anonymous";
   video.src = input.uri;
 
   await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error("Timed out reading video metadata — try an MP4 or MOV clip."));
+    }, 8000);
     const onLoaded = () => {
       cleanup();
       resolve();
     };
     const onError = () => {
       cleanup();
-      reject(new Error("Could not read clip metadata."));
+      reject(new Error("Could not decode this video format in browser. Try MP4 or MOV."));
     };
     const cleanup = () => {
+      clearTimeout(timeout);
       video.removeEventListener("loadeddata", onLoaded);
       video.removeEventListener("error", onError);
     };
@@ -165,13 +176,14 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
     MEDIA_CAPS.photo.thumbQuality,
   );
 
+  // Transcode on web ONLY when resolution exceeds 720p or file exceeds compactKeepMb (8 MB),
+  // so normal <=720p/<=8MB clips upload in ~0.3s instead of blocking for real-time playback.
   if (!alreadyCompact && g.MediaRecorder && g.Blob) {
     const canvas = g.document.createElement("canvas") as DomCanvas;
     canvas.width = targetDims.width;
     canvas.height = targetDims.height;
     const ctx = canvas.getContext("2d");
     const canvasStream = canvas.captureStream?.(24) as { getVideoTracks?: () => unknown[]; addTrack?: (t: unknown) => void } | undefined;
-    // Preserve original audio track alongside scaled canvas frames when the browser supports captureStream.
     try {
       const srcStream = (video as unknown as { captureStream?: () => { getAudioTracks?: () => unknown[] } }).captureStream?.();
       const audioTrack = srcStream?.getAudioTracks?.()[0];
@@ -216,7 +228,7 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
       requestAnimationFrame(drawLoop);
 
       await new Promise<void>((resolve) => {
-        const limitMs = Math.min(durationSec, 30) * 1000 + 400;
+        const limitMs = Math.min(durationSec, 20) * 1000 + 350;
         const timer = setTimeout(() => {
           video.pause();
           resolve();
@@ -232,21 +244,23 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
       });
       recorder.stop();
       const outBlob = await donePromise;
-      const outUrl = g.URL.createObjectURL(outBlob);
-      const isMp4 = mime.startsWith("video/mp4");
-      return {
-        uri: outUrl,
-        mimeType: isMp4 ? "video/mp4" : "video/webm",
-        extension: isMp4 ? "mp4" : "webm",
-        bytes: outBlob.size,
-        width: targetDims.width,
-        height: targetDims.height,
-        durationSec,
-        posterUri: posterEncoded.uri,
-        posterBytes: posterEncoded.bytes,
-        posterMimeType: posterEncoded.mimeType,
-        posterExtension: posterEncoded.extension,
-      };
+      if (outBlob.size > 1024) {
+        const outUrl = g.URL.createObjectURL(outBlob);
+        const isMp4 = mime.startsWith("video/mp4");
+        return {
+          uri: outUrl,
+          mimeType: isMp4 ? "video/mp4" : "video/webm",
+          extension: isMp4 ? "mp4" : "webm",
+          bytes: outBlob.size,
+          width: targetDims.width,
+          height: targetDims.height,
+          durationSec,
+          posterUri: posterEncoded.uri,
+          posterBytes: posterEncoded.bytes,
+          posterMimeType: posterEncoded.mimeType,
+          posterExtension: posterEncoded.extension,
+        };
+      }
     }
   }
 
@@ -259,10 +273,20 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
     throw new Error(check.reason ?? "Clip exceeds upload cap.");
   }
 
+  const lowerMime = (input.mimeType ?? "").toLowerCase();
+  const mimeOut: PreparedClip["mimeType"] =
+    lowerMime === "video/quicktime"
+      ? "video/quicktime"
+      : lowerMime === "video/webm"
+        ? "video/webm"
+        : "video/mp4";
+  const extOut: PreparedClip["extension"] =
+    mimeOut === "video/quicktime" ? "mov" : mimeOut === "video/webm" ? "webm" : "mp4";
+
   return {
     uri: input.uri,
-    mimeType: "video/mp4",
-    extension: "mp4",
+    mimeType: mimeOut,
+    extension: extOut,
     bytes: originalBytes,
     width: targetDims.width,
     height: targetDims.height,
