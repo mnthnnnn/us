@@ -419,7 +419,10 @@ export const verifyR2RoundTrip = internalAction({
 });
 
 export const inspectBucketStorage = internalAction({
-  args: { cleanSyntheticTestObjects: v.optional(v.boolean()) },
+  args: {
+    cleanSyntheticTestObjects: v.optional(v.boolean()),
+    targetSpaceId: v.optional(v.string()),
+  },
   handler: async (
     ctx,
     args,
@@ -432,6 +435,8 @@ export const inspectBucketStorage = internalAction({
     dbSpacesCount: number;
     deletedKeysCount: number;
     deletedBytes: number;
+    spaceTotalBytes: number;
+    spaceObjects: { key: string; category: string; bytes: number }[];
   }> => {
     const cfg = getR2Config();
     const dbStats = (await ctx.runQuery(internal.media.countDbSpacesAndMedia, {})) as {
@@ -480,6 +485,17 @@ export const inspectBucketStorage = internalAction({
         ])
       : [mediaObjects, backupObjects];
 
+    const targetPrefix = args.targetSpaceId ? `spaces/${args.targetSpaceId}/` : null;
+    const spaceObjects = targetPrefix
+      ? afterMedia
+          .filter((o) => o.key.startsWith(targetPrefix))
+          .map((o) => ({
+            key: o.key,
+            category: o.key.split("/")[2] ?? "other",
+            bytes: o.bytes,
+          }))
+      : [];
+
     return {
       mediaCount: afterMedia.length,
       mediaTotalBytes: afterMedia.reduce((a, b) => a + b.bytes, 0),
@@ -489,6 +505,8 @@ export const inspectBucketStorage = internalAction({
       dbSpacesCount: dbStats.spacesCount,
       deletedKeysCount,
       deletedBytes,
+      spaceTotalBytes: spaceObjects.reduce((a, b) => a + b.bytes, 0),
+      spaceObjects,
     };
   },
 });
