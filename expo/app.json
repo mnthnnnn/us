@@ -2,14 +2,15 @@
   "expo": {
     "name": "US",
     "slug": "mnthnnnn",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "runtimeVersion": {
       "policy": "appVersion"
     },
     "updates": {
       "enabled": true,
       "checkAutomatically": "ON_LOAD",
-      "fallbackToCacheTimeout": 0
+      "fallbackToCacheTimeout": 0,
+      "url": "https://u.expo.dev/eecb4d9f-f035-4cc9-af79-fd64da23e97c"
     },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -47,6 +48,7 @@
       "expo-notifications"
     ],
     "android": {
+      "versionCode": 2,
       "package": "app.pab296a2210ab4b388cff717c2aa35f70",
       "permissions": [
         "android.permission.CAMERA",

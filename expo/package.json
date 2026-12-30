@@ -1,6 +1,6 @@
 {
   "name": "lovable-app",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "main": "index",
   "scripts": {
     "dev": "expo start --web",
@@ -46,6 +46,7 @@
     "expo-status-bar": "~58.0.6",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "expo-updates": "~58.0.25",
     "expo-video": "~58.0.14",
     "expo-web-browser": "~58.1.0",
     "nativewind": "~4.2.7",
@@ -73,6 +74,7 @@
     "oxlint": "1.67.0",
     "sharp": "^0.35.6",
     "typescript": "~6.0.3",
+    "vite": "^7.3.8",
     "vitest": "^5.1.2"
   },
   "overrides": {
