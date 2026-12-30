@@ -12,12 +12,24 @@
     "preview": {
       "distribution": "internal",
       "channel": "preview",
+      "env": {
+        "EXPO_PUBLIC_APP_ENV": "production",
+        "EXPO_PUBLIC_CONVEX_URL": "https://healthy-cod-961.convex.cloud",
+        "EXPO_PUBLIC_CONVEX_SITE_URL": "https://healthy-cod-961.convex.site",
+        "EXPO_PUBLIC_INVITE_HOST": "https://us-saeemanthan.vercel.app"
+      },
       "android": {
         "buildType": "apk"
       }
     },
     "production": {
       "channel": "production",
+      "env": {
+        "EXPO_PUBLIC_APP_ENV": "production",
+        "EXPO_PUBLIC_CONVEX_URL": "https://healthy-cod-961.convex.cloud",
+        "EXPO_PUBLIC_CONVEX_SITE_URL": "https://healthy-cod-961.convex.site",
+        "EXPO_PUBLIC_INVITE_HOST": "https://us-saeemanthan.vercel.app"
+      },
       "android": {
         "buildType": "app-bundle"
       }
