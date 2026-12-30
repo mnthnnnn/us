@@ -23,7 +23,8 @@ import {
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
 import { heartBurstHaptic, softErrorHaptic, success, tick } from "@/lib/haptics";
-import { pickAndCompressClip, pickAndCompressPhoto } from "@/lib/media/pickMedia";
+import { compressPhotoForUpload } from "@/lib/media/compressPhoto";
+import { pickAndCompressClip, pickRawPhotoAsset } from "@/lib/media/pickMedia";
 import { useR2UploadClient } from "@/lib/media/useR2UploadClient";
 import {
   startVoiceRecording,
@@ -180,8 +181,12 @@ export default function OurDiaryScreen() {
   const [entryPlace, setEntryPlace] = useState("");
   const [entrySticker, setEntrySticker] = useState<string>("");
   const [entryMood, setEntryMood] = useState<string>("Automatic");
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [rawPhotoPreviewUri, setRawPhotoPreviewUri] = useState<string | null>(null);
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [preparedPhotoObj, setPreparedPhotoObj] = useState<Awaited<
-    ReturnType<typeof pickAndCompressPhoto>
+    ReturnType<typeof compressPhotoForUpload>
   > | null>(null);
   const [preparedClipObj, setPreparedClipObj] = useState<Awaited<
     ReturnType<typeof pickAndCompressClip>
@@ -501,19 +506,28 @@ export default function OurDiaryScreen() {
   const handlePickPhoto = async () => {
     setComposeErr(null);
     try {
-      const picked = await pickAndCompressPhoto(
-        isLive ? live.spaceData?.preferences?.keepOriginalQuality ?? false : false,
-      );
-      if (!picked) {
-        setComposeErr("No photo selected — tap Choose a photo whenever you're ready.");
+      const raw = await pickRawPhotoAsset(false);
+      if (!raw) {
         return;
       }
-      setPreparedPhotoObj(picked);
+      setRawPhotoPreviewUri(raw.uri);
       setPreparedClipObj(null);
+      setPreparingPhoto(true);
+      const keepOrig = isLive ? live.spaceData?.preferences?.keepOriginalQuality ?? false : false;
+      const picked = await compressPhotoForUpload({
+        uri: raw.uri,
+        width: raw.width,
+        height: raw.height,
+        keepOriginalQuality: keepOrig,
+      });
+      setPreparedPhotoObj(picked);
+      setRawPhotoPreviewUri(picked.uri);
       success();
     } catch (e) {
       softErrorHaptic();
       setComposeErr(e instanceof Error ? e.message : "Could not load that photo. Please try again.");
+    } finally {
+      setPreparingPhoto(false);
     }
   };
 
@@ -804,7 +818,7 @@ export default function OurDiaryScreen() {
 
   return (
     <PaperPage tone="warm">
-      {/* Calm Header */}
+      {/* Calm Header (max 2 controls right) */}
       <View className="mb-3 flex-row items-center justify-between">
         <AppBack />
         <View className="flex-row items-center gap-2">
@@ -821,18 +835,13 @@ export default function OurDiaryScreen() {
               tintColor={colors.foreground}
             />
           </GlassPill>
-          <GlassPill
-            onPress={() => {
-              tick();
-              router.push("/us/scrapbook");
-            }}
-            className="h-11 px-3.5"
-          >
-            <SymbolView {...symbolProps("book.closed")} size={16} tintColor={colors.foreground} />
-            <Text className="text-[13px] font-semibold text-foreground">Scrapbook</Text>
-          </GlassPill>
           <Pressable
-            onPress={() => openCompose("photo")}
+            onPress={() => {
+              setRawPhotoPreviewUri(null);
+              setPreparedPhotoObj(null);
+              setShowMoreDetails(false);
+              openCompose("photo");
+            }}
             style={({ pressed }) => ({
               opacity: pressed ? 0.9 : 1,
               transform: [{ scale: pressed ? 0.96 : 1 }],
@@ -857,7 +866,7 @@ export default function OurDiaryScreen() {
               }}
             >
               <SymbolView {...symbolProps("plus")} size={16} tintColor="#FFF8F0" />
-              <Text className="text-[14px] font-semibold text-[#FFF8F0]">Add</Text>
+              <Text className="text-[14px] font-semibold text-[#FFF8F0]">Add memory</Text>
             </LinearGradient>
           </Pressable>
         </View>
@@ -866,8 +875,54 @@ export default function OurDiaryScreen() {
       <PageTitle
         eyebrow={`${daysInfo.headline} · since 29 June 2026`}
         title="Our diary"
-        detail="Every photo, clip, letter, heartbeat, and past question — together on warm paper."
+        detail="One quiet place for today's photos, voice notes, letters & memories."
       />
+
+      {/* Friendly Quick Add Bar */}
+      <GlassSheet className="mb-4 gap-2.5 p-3.5" style={{ borderRadius: 22 }}>
+        <Text className="px-1 text-[11px] font-semibold tracking-[1.2px] text-rose">
+          ADD TO TODAY&apos;S PAGE IN ONE TAP
+        </Text>
+        <View className="flex-row gap-2">
+          <GlassPill
+            accent
+            onPress={() => {
+              setRawPhotoPreviewUri(null);
+              setPreparedPhotoObj(null);
+              setShowMoreDetails(false);
+              openCompose("photo");
+            }}
+            className="flex-1 min-h-[42px]"
+          >
+            <SymbolView {...symbolProps("photo")} size={15} tintColor={colors.rose} />
+            <Text className="text-[13px] font-semibold text-foreground">Photo</Text>
+          </GlassPill>
+          <GlassPill
+            onPress={() => {
+              setRawPhotoPreviewUri(null);
+              setPreparedPhotoObj(null);
+              setShowMoreDetails(false);
+              openCompose("note");
+            }}
+            className="flex-1 min-h-[42px]"
+          >
+            <SymbolView {...symbolProps("pencil")} size={15} tintColor={colors.foreground} />
+            <Text className="text-[13px] font-semibold text-foreground">Note</Text>
+          </GlassPill>
+          <GlassPill
+            onPress={() => {
+              setRawPhotoPreviewUri(null);
+              setPreparedPhotoObj(null);
+              setShowMoreDetails(false);
+              openCompose("voice");
+            }}
+            className="flex-1 min-h-[42px]"
+          >
+            <SymbolView {...symbolProps("mic")} size={15} tintColor={colors.foreground} />
+            <Text className="text-[13px] font-semibold text-foreground">Voice</Text>
+          </GlassPill>
+        </View>
+      </GlassSheet>
 
       <DiaryHeartbeatAndQuestionsStrip />
 
@@ -1118,63 +1173,84 @@ export default function OurDiaryScreen() {
                           </View>
 
                           {/* Calm Entry Actions */}
-                          <View className="flex-row flex-wrap items-center gap-2 pt-1">
-                            <GlassPill
-                              active={item.lovedByMe}
-                              accent={item.lovedByMe}
-                              onPress={() => handleHeart(item)}
-                              className="min-h-[40px] px-3.5"
-                            >
-                              <Text className="text-[13px]">
-                                {item.lovedByMe ? "❤️" : "♡"}
-                              </Text>
-                              <Text className="text-[12.5px] font-semibold text-foreground">
-                                {item.lovedByMe ? "Loved" : "Love"}
-                              </Text>
-                            </GlassPill>
-
-                            <GlassPill
-                              onPress={() => handleShareToChat(item)}
-                              className="min-h-[40px] px-3.5"
-                            >
-                              <SymbolView {...symbolProps("paperplane")} size={13} tintColor={colors.foreground} />
-                              <Text className="text-[12.5px] font-medium text-foreground">
-                                {sharedToastId === item.id ? "Sent to Chat ✓" : "Chat"}
-                              </Text>
-                            </GlassPill>
-
-                            {item.canEdit ? (
+                          <View className="flex-row items-center justify-between pt-1">
+                            <View className="flex-row items-center gap-2">
                               <GlassPill
-                                onPress={() => {
-                                  tick();
-                                  setEditingItem(item);
-                                  setEditTitle(item.title);
-                                  setEditCaption(item.caption);
-                                  setEditDateIso(item.dateIso);
-                                  setEditErr(null);
-                                }}
-                                className="min-h-[40px] px-3.5"
+                                active={item.lovedByMe}
+                                accent={item.lovedByMe}
+                                onPress={() => handleHeart(item)}
+                                className="min-h-[38px] px-3.5"
                               >
-                                <Text className="text-[12.5px] font-medium text-foreground">
-                                  Edit
+                                <Text className="text-[13px]">
+                                  {item.lovedByMe ? "❤️" : "♡"}
+                                </Text>
+                                <Text className="text-[12.5px] font-semibold text-foreground">
+                                  {item.lovedByMe ? "Loved" : "Love"}
                                 </Text>
                               </GlassPill>
-                            ) : null}
 
-                            {item.canDelete ? (
+                              <GlassPill
+                                onPress={() => handleShareToChat(item)}
+                                className="min-h-[38px] px-3.5"
+                              >
+                                <SymbolView {...symbolProps("paperplane")} size={13} tintColor={colors.foreground} />
+                                <Text className="text-[12.5px] font-medium text-foreground">
+                                  {sharedToastId === item.id ? "Sent to Chat ✓" : "Chat"}
+                                </Text>
+                              </GlassPill>
+                            </View>
+
+                            {item.canEdit || item.canDelete ? (
                               <GlassPill
                                 onPress={() => {
                                   tick();
-                                  setConfirmDeleteItem(item);
+                                  setOpenMenuId((cur) => (cur === item.id ? null : item.id));
                                 }}
-                                className="min-h-[40px] px-3.5"
+                                className="h-[38px] w-[38px] px-0"
                               >
-                                <Text className="text-[12.5px] font-medium text-rose">
-                                  Delete
+                                <Text className="text-[14px] font-bold text-muted-foreground">
+                                  •••
                                 </Text>
                               </GlassPill>
                             ) : null}
                           </View>
+
+                          {openMenuId === item.id && (item.canEdit || item.canDelete) ? (
+                            <View className="flex-row gap-2 pt-1">
+                              {item.canEdit ? (
+                                <GlassPill
+                                  onPress={() => {
+                                    tick();
+                                    setOpenMenuId(null);
+                                    setEditingItem(item);
+                                    setEditTitle(item.title);
+                                    setEditCaption(item.caption);
+                                    setEditDateIso(item.dateIso);
+                                    setEditErr(null);
+                                  }}
+                                  className="min-h-[38px] flex-1"
+                                >
+                                  <Text className="text-[12.5px] font-medium text-foreground">
+                                    Edit note
+                                  </Text>
+                                </GlassPill>
+                              ) : null}
+                              {item.canDelete ? (
+                                <GlassPill
+                                  onPress={() => {
+                                    tick();
+                                    setOpenMenuId(null);
+                                    setConfirmDeleteItem(item);
+                                  }}
+                                  className="min-h-[38px] flex-1"
+                                >
+                                  <Text className="text-[12.5px] font-medium text-rose">
+                                    Remove
+                                  </Text>
+                                </GlassPill>
+                              ) : null}
+                            </View>
+                          ) : null}
                         </View>
                       );
                     })}
@@ -1275,19 +1351,33 @@ export default function OurDiaryScreen() {
             {composeMode === "photo" ? (
               <View className="gap-3">
                 <QuietAction
-                  label={preparedPhotoObj ? "Change photo" : "Choose a photo"}
+                  label={
+                    preparingPhoto
+                      ? "Compressing photo..."
+                      : rawPhotoPreviewUri || preparedPhotoObj
+                        ? "Change photo"
+                        : "Choose a photo"
+                  }
                   icon="photo"
                   onPress={handlePickPhoto}
                 />
-                {preparedPhotoObj ? (
+                {rawPhotoPreviewUri || preparedPhotoObj ? (
                   <View className="gap-2">
                     <DuskPhotoFrame
-                      source={{ uri: preparedPhotoObj.uri }}
+                      source={
+                        rawPhotoPreviewUri
+                          ? { uri: rawPhotoPreviewUri }
+                          : preparedPhotoObj
+                            ? { uri: preparedPhotoObj.uri }
+                            : null
+                      }
                       style={{ height: 170, borderRadius: 18 }}
                     />
-                    <Text className="text-[12px] text-muted-foreground" style={tabularNums}>
-                      Compressed ready · {Math.round(preparedPhotoObj.bytes / 1024)} KB WebP
-                    </Text>
+                    {preparedPhotoObj ? (
+                      <Text className="text-[12px] text-muted-foreground" style={tabularNums}>
+                        Compressed clearly · {Math.round(preparedPhotoObj.bytes / 1024)} KB WebP
+                      </Text>
+                    ) : null}
                   </View>
                 ) : null}
               </View>
@@ -1325,72 +1415,92 @@ export default function OurDiaryScreen() {
             ) : null}
 
             <SoftInput
-              value={entryTitle}
-              onChangeText={setEntryTitle}
-              placeholder="Title (optional for photos & voice)"
-            />
-            <SoftInput
               value={entryCaption}
               onChangeText={setEntryCaption}
-              placeholder="Write the memory or thought..."
+              placeholder="Write what happened or how this felt..."
               multiline
-              style={{ minHeight: 84, textAlignVertical: "top" }}
-            />
-            <SoftInput
-              value={entryPlace}
-              onChangeText={setEntryPlace}
-              placeholder="Place (optional, e.g. Marine Drive)"
+              style={{ minHeight: 92, textAlignVertical: "top" }}
             />
 
-            {/* Optional Sticker */}
-            <View className="gap-2">
-              <Text className="text-[12px] font-semibold tracking-[0.8px] text-muted-foreground">
-                STICKER
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                tick();
+                setShowMoreDetails((v) => !v);
+              }}
+              className="self-start py-1"
+            >
+              <Text className="text-[13px] font-semibold text-rose">
+                {showMoreDetails
+                  ? "− Hide optional details"
+                  : "+ Add optional title, place, sticker or mood"}
               </Text>
-              <View className="flex-row flex-wrap gap-2">
-                {STICKER_CHOICES.map((st) => (
-                  <GlassPill
-                    key={st.label}
-                    active={entrySticker === st.key}
-                    accent={entrySticker === st.key}
-                    onPress={() => {
-                      tick();
-                      setEntrySticker(st.key);
-                    }}
-                    className="min-h-[38px] px-3.5"
+            </Pressable>
+
+            {showMoreDetails ? (
+              <View className="gap-3">
+                <SoftInput
+                  value={entryTitle}
+                  onChangeText={setEntryTitle}
+                  placeholder="Title (optional)"
+                />
+                <SoftInput
+                  value={entryPlace}
+                  onChangeText={setEntryPlace}
+                  placeholder="Place (optional, e.g. Marine Drive)"
+                />
+
+                {/* Optional Sticker */}
+                <View className="gap-2">
+                  <Text className="text-[12px] font-semibold tracking-[0.8px] text-muted-foreground">
+                    STICKER
+                  </Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {STICKER_CHOICES.map((st) => (
+                      <GlassPill
+                        key={st.label}
+                        active={entrySticker === st.key}
+                        accent={entrySticker === st.key}
+                        onPress={() => {
+                          tick();
+                          setEntrySticker(st.key);
+                        }}
+                        className="min-h-[38px] px-3.5"
+                      >
+                        <Text className="text-[12.5px] font-medium text-foreground">{st.label}</Text>
+                      </GlassPill>
+                    ))}
+                  </View>
+                </View>
+
+                {/* Optional Mood Stamp */}
+                <View className="gap-2">
+                  <Text className="text-[12px] font-semibold tracking-[0.8px] text-muted-foreground">
+                    MOOD STAMP
+                  </Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8 }}
                   >
-                    <Text className="text-[12.5px] font-medium text-foreground">{st.label}</Text>
-                  </GlassPill>
-                ))}
+                    {MOOD_CHOICES.map((mood) => (
+                      <GlassPill
+                        key={mood}
+                        active={entryMood === mood}
+                        accent={entryMood === mood}
+                        onPress={() => {
+                          tick();
+                          setEntryMood(mood);
+                        }}
+                        className="min-h-[36px] px-3"
+                      >
+                        <Text className="text-[12.5px] text-foreground">{mood}</Text>
+                      </GlassPill>
+                    ))}
+                  </ScrollView>
+                </View>
               </View>
-            </View>
-
-            {/* Optional Mood Stamp */}
-            <View className="gap-2">
-              <Text className="text-[12px] font-semibold tracking-[0.8px] text-muted-foreground">
-                MOOD STAMP
-              </Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8 }}
-              >
-                {MOOD_CHOICES.map((mood) => (
-                  <GlassPill
-                    key={mood}
-                    active={entryMood === mood}
-                    accent={entryMood === mood}
-                    onPress={() => {
-                      tick();
-                      setEntryMood(mood);
-                    }}
-                    className="min-h-[36px] px-3"
-                  >
-                    <Text className="text-[12.5px] text-foreground">{mood}</Text>
-                  </GlassPill>
-                ))}
-              </ScrollView>
-            </View>
+            ) : null}
 
             {uploadProgress !== null && busy ? (
               <Text className="text-center text-[13px] font-semibold text-rose" style={tabularNums}>
@@ -1634,7 +1744,7 @@ function DiaryHeartbeatAndQuestionsStrip() {
         >
           <SymbolView {...symbolProps("heart.fill")} size={14} tintColor={colors.rose} />
           <Text className="text-[12.5px] font-medium text-foreground">
-            {todayCount > 0 ? `${todayCount} heartbeats today` : "Two Heartbeats"}
+            {todayCount > 0 ? `${todayCount} heartbeats today` : "Heartbeats"}
           </Text>
         </GlassPill>
 
@@ -1646,7 +1756,18 @@ function DiaryHeartbeatAndQuestionsStrip() {
           className="min-h-[38px] px-3.5 py-1.5"
         >
           <SymbolView {...symbolProps("sparkles")} size={14} tintColor={colors.marigold} />
-          <Text className="text-[12.5px] font-medium text-foreground">Past Daily Questions</Text>
+          <Text className="text-[12.5px] font-medium text-foreground">Questions</Text>
+        </GlassPill>
+
+        <GlassPill
+          onPress={() => {
+            tick();
+            router.push("/us/scrapbook");
+          }}
+          className="min-h-[38px] px-3.5 py-1.5"
+        >
+          <SymbolView {...symbolProps("book.closed")} size={14} tintColor={colors.foreground} />
+          <Text className="text-[12.5px] font-medium text-foreground">Scrapbook</Text>
         </GlassPill>
       </View>
 

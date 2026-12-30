@@ -862,7 +862,17 @@ export function ChatScreen() {
         ) : null}
 
         <View className="mx-auto w-full max-w-[560px] flex-row items-center justify-between gap-2">
-          <View className="flex-1 flex-row items-center gap-3">
+          <View className="flex-1 flex-row items-center gap-2.5">
+            <GlassIconButton
+              icon="chevron.left"
+              size={38}
+              accessibilityLabel="Back to Home"
+              onPress={() => {
+                setComposerFocused(false);
+                setKeyboardOpen(false);
+                router.push("/(tabs)/home");
+              }}
+            />
             <GlassAvatarRing
               size={44}
               imageSource={partnerAvatarSrc}
@@ -1471,14 +1481,14 @@ export function ChatScreen() {
         </View>
       </ScrollView>
 
-      {/* White Frosted Composer Bar */}
+      {/* Crisp Solid Composer Bar (never washed out when floating tabs hide) */}
       <View
         className="px-4 pt-2.5"
         style={{
           paddingBottom: bottomComposerPad,
-          backgroundColor: dark ? "rgba(28, 12, 36, 0.80)" : "rgba(255, 255, 255, 0.78)",
+          backgroundColor: dark ? "rgba(28, 12, 36, 0.96)" : "rgba(255, 250, 245, 0.96)",
           borderTopWidth: 1,
-          borderTopColor: dark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.96)",
+          borderTopColor: dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.98)",
           ...(Platform.OS === "web"
             ? ({
                 backdropFilter: "blur(24px) saturate(165%)",

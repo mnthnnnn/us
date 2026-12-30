@@ -9,6 +9,7 @@ import Animated, {
   useSharedValue,
   withSequence,
   withSpring,
+  withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -228,16 +229,20 @@ export function FloatingTabBar({
   }, [activePos, pillX, reduce, slotWidth]);
 
   useEffect(() => {
-    const targetScale = barHidden ? 0.92 : collapsed ? 0.94 : 1;
-    const targetY = barHidden ? 130 : 0;
+    const targetScale = barHidden ? 0.94 : collapsed ? 0.94 : 1;
+    const targetY = barHidden ? 110 : 0;
     const targetOpacity = barHidden ? 0 : collapsed ? 0.94 : 1;
-    barScale.value = reduce ? targetScale : withSpring(targetScale, { dampingRatio: 0.88, duration: 260 });
-    barTranslateY.value = reduce ? targetY : withSpring(targetY, { dampingRatio: 0.9, duration: 240 });
-    barOpacity.value = targetOpacity;
+    barScale.value = reduce ? targetScale : withTiming(targetScale, { duration: 220 });
+    barTranslateY.value = reduce ? targetY : withTiming(targetY, { duration: 230 });
+    barOpacity.value = reduce ? targetOpacity : withTiming(targetOpacity, { duration: 200 });
   }, [barHidden, barOpacity, barScale, barTranslateY, collapsed, reduce]);
 
   const slidingPillStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: pillX.value }],
+  }));
+
+  const barScrimStyle = useAnimatedStyle(() => ({
+    opacity: barOpacity.value,
   }));
 
   const barWrapStyle = useAnimatedStyle(() => ({
@@ -263,9 +268,9 @@ export function FloatingTabBar({
 
   return (
     <>
-      <View
+      <Animated.View
         pointerEvents="none"
-        style={
+        style={[
           {
             position: "absolute",
             left: 0,
@@ -275,8 +280,9 @@ export function FloatingTabBar({
             backgroundImage: dark
               ? "linear-gradient(to bottom, transparent, rgba(22, 10, 30, 0.88) 72%)"
               : "linear-gradient(to bottom, transparent, rgba(250, 240, 228, 0.88) 72%)",
-          } as object
-        }
+          } as object,
+          barScrimStyle,
+        ]}
       />
       <View
         pointerEvents={barHidden ? "none" : "box-none"}
