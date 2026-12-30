@@ -330,7 +330,7 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     expect(signed.expiresAt).toBe(now.getTime() + 300_000);
   });
 
-  it("6. Compresses a multi-megabyte photo crisply (<= 400 KB @ <= 2048px, Q>=0.62) + <= 50 KB @ <= 400px thumbnail with EXIF stripped", async () => {
+  it("6. Compresses a multi-megabyte photo into extreme micro-KB (<= 110 KB @ <= 1280px, Q>=0.52) + <= 18 KB @ <= 320px thumbnail with EXIF stripped", async () => {
     const samplePath = path.resolve(__dirname, "../assets/sample-memory.png");
     const rawBuffer = fs.readFileSync(samplePath);
     const rawMeta = await sharp(rawBuffer).metadata();
@@ -342,7 +342,7 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
         rawMeta.height ?? edge,
         edge,
       );
-      for (const q of MEDIA_CAPS.photo.qualitySteps) {
+      for (const q of [...MEDIA_CAPS.photo.qualitySteps, MEDIA_CAPS.photo.qualityFloor]) {
         compressedMain = await sharp(rawBuffer)
           .rotate() // preserves orientation before stripping EXIF
           .resize(targetMain.width, targetMain.height, { fit: "inside", withoutEnlargement: true })
@@ -350,7 +350,7 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
           .toBuffer();
         if (compressedMain.byteLength <= MEDIA_CAPS.photo.targetMaxBytes) break;
       }
-      if (compressedMain.byteLength <= MEDIA_CAPS.photo.targetMaxBytes) break;
+      if (compressedMain.byteLength <= MEDIA_CAPS.photo.hardMicroMaxBytes) break;
     }
 
     const mainMeta = await sharp(compressedMain).metadata();
@@ -362,17 +362,17 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
 
     const compressedThumb = await sharp(compressedMain)
       .resize(targetThumb.width, targetThumb.height, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 72, effort: 5 })
+      .webp({ quality: Math.round(MEDIA_CAPS.photo.thumbQuality * 100), effort: 5 })
       .toBuffer();
 
     const thumbMeta = await sharp(compressedThumb).metadata();
 
     expect(rawBuffer.byteLength).toBeGreaterThan(1_000_000);
-    expect(compressedMain.byteLength).toBeLessThanOrEqual(400_000);
-    expect(Math.max(mainMeta.width ?? 0, mainMeta.height ?? 0)).toBeLessThanOrEqual(2048);
+    expect(compressedMain.byteLength).toBeLessThanOrEqual(MEDIA_CAPS.photo.hardMicroMaxBytes);
+    expect(Math.max(mainMeta.width ?? 0, mainMeta.height ?? 0)).toBeLessThanOrEqual(1280);
     expect(mainMeta.exif).toBeUndefined();
-    expect(compressedThumb.byteLength).toBeLessThanOrEqual(50_000);
-    expect(Math.max(thumbMeta.width ?? 0, thumbMeta.height ?? 0)).toBeLessThanOrEqual(400);
+    expect(compressedThumb.byteLength).toBeLessThanOrEqual(MEDIA_CAPS.photo.thumbTargetMaxBytes);
+    expect(Math.max(thumbMeta.width ?? 0, thumbMeta.height ?? 0)).toBeLessThanOrEqual(320);
 
     // Server rejects bloated raw > 4 MB photos & > 12 MB clips before R2 storage is touched
     expect(() =>
@@ -1553,12 +1553,12 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     ).toEqual([diaryKey]);
   });
 
-  it("21. Syncs avatars, DreamBoard photos, Doodle photo backdrops, and sealed-safe Letter photos with high-clarity caps", async () => {
-    expect(MEDIA_CAPS.photo.maxLongEdgePx).toBeLessThanOrEqual(2048);
-    expect(MEDIA_CAPS.photo.targetMinBytes).toBe(150 * 1024);
-    expect(MEDIA_CAPS.photo.targetMaxBytes).toBe(400 * 1024);
-    expect(MEDIA_CAPS.photo.thumbLongEdgePx).toBe(400);
-    expect(MEDIA_CAPS.photo.thumbTargetMaxBytes).toBe(50 * 1024);
+  it("21. Syncs avatars, DreamBoard photos, Doodle photo backdrops, and sealed-safe Letter photos with extreme micro-KB caps", async () => {
+    expect(MEDIA_CAPS.photo.maxLongEdgePx).toBeLessThanOrEqual(1280);
+    expect(MEDIA_CAPS.photo.targetMinBytes).toBe(40 * 1024);
+    expect(MEDIA_CAPS.photo.targetMaxBytes).toBe(85 * 1024);
+    expect(MEDIA_CAPS.photo.thumbLongEdgePx).toBe(320);
+    expect(MEDIA_CAPS.photo.thumbTargetMaxBytes).toBe(18 * 1024);
 
     const t = createTestBackend();
     const manthan = await signUpUser(t, "av-m@us.app");

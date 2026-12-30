@@ -218,7 +218,7 @@ export default function AddMemoryScreen() {
         detail={
           isClip
             ? "Videos compress to <=720p with a poster frame, appear immediately on Clips for both of you, and notify quietly."
-            : "Photos compress on-device to WebP (<=2048px) before upload — shared instantly with both of you."
+            : "Photos use extreme smart compression (~45-85 KB @ <=1280px, clear quality) before upload."
         }
       />
 

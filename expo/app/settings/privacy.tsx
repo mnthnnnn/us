@@ -117,7 +117,7 @@ function LivePrivacyControls({
       <UsCard className="gap-2">
         <Toggle
           label="Keep original quality"
-          detail="Off by default: photos compress crisply (~140-240 KB WebP @ <=1920px, zero visible blur) before R2 upload"
+          detail="Off by default: photos use extreme smart compression (~45-85 KB @ <=1280px, clear quality) before R2 upload"
           value={initialKeepOriginal}
           onChange={(v) => {
             tick();
@@ -229,7 +229,7 @@ export default function PrivacySecurityScreen() {
           <UsCard className="gap-2">
             <Toggle
               label="Keep original quality"
-              detail="Off by default: photos compress crisply (~150-400 KB WebP @ <=2048px, zero blur) before R2 upload"
+              detail="Off by default: photos use extreme smart compression (~45-85 KB @ <=1280px, clear quality) before R2 upload"
               value={keepOriginalLocal}
               onChange={(v) => {
                 tick();

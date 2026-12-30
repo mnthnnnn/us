@@ -196,7 +196,7 @@ export async function compressPhotoForUpload(input: {
   ];
   let thumb = await encodeCompactFormat(finalMain.uri, thumbResize, MEDIA_CAPS.photo.thumbQuality);
   if (thumb.bytes > MEDIA_CAPS.photo.thumbTargetMaxBytes) {
-    thumb = await encodeCompactFormat(finalMain.uri, thumbResize, 0.5);
+    thumb = await encodeCompactFormat(finalMain.uri, thumbResize, 0.42);
   }
 
   return {
