@@ -256,12 +256,14 @@ export function ChatScreen() {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const seenSentRef = useRef<Set<string>>(new Set());
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recorderRef = useRef<ActiveVoiceRecorder | null>(null);
   const playerRef = useRef<AudioPlayer | null>(null);
   const lastTapMap = useRef<Record<string, number>>({});
 
   useEffect(() => {
     return () => {
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
       playerRef.current?.remove();
     };
   }, []);
@@ -1613,8 +1615,12 @@ export function ChatScreen() {
               <GlassIconButton
                 icon="plus"
                 size={44}
+                keepInputFocus
                 accessibilityLabel="Attach media or card"
-                onPress={() => setShowAttachTray((v) => !v)}
+                onPress={() => {
+                  if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                  setShowAttachTray((v) => !v);
+                }}
               />
 
               <SoftInput
@@ -1622,10 +1628,21 @@ export function ChatScreen() {
                 value={text}
                 onChangeText={notifyTyping}
                 onFocus={() => {
+                  if (blurTimerRef.current) {
+                    clearTimeout(blurTimerRef.current);
+                    blurTimerRef.current = null;
+                  }
                   setComposerFocused(true);
                   setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
                 }}
-                onBlur={() => setComposerFocused(false)}
+                onBlur={() => {
+                  if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                  // Grace delay ensures tapping Send/Attach/Mic never shifts the composer upward
+                  // before onPress completes on mobile touch or desktop clicks.
+                  blurTimerRef.current = setTimeout(() => {
+                    setComposerFocused(false);
+                  }, 220);
+                }}
                 placeholder={`Message ${partnerName}...`}
                 className="flex-1 rounded-full"
                 style={{ minHeight: 44 }}
@@ -1637,16 +1654,24 @@ export function ChatScreen() {
                   icon="paperplane.fill"
                   size={44}
                   prominent
+                  keepInputFocus
                   accessibilityLabel="Send message"
-                  onPress={handleSend}
+                  onPress={() => {
+                    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                    handleSend();
+                  }}
                 />
               ) : (
                 <GlassIconButton
                   icon="mic.fill"
                   size={44}
                   prominent
+                  keepInputFocus
                   accessibilityLabel="Record voice note"
-                  onPress={() => void startRecordingFlow()}
+                  onPress={() => {
+                    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                    void startRecordingFlow();
+                  }}
                 />
               )}
             </View>

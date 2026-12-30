@@ -697,6 +697,7 @@ export function GlassIconButton({
   dotColor,
   size = 44,
   prominent = false,
+  keepInputFocus = false,
 }: {
   icon: Parameters<typeof symbolProps>[0];
   onPress: () => void;
@@ -704,6 +705,7 @@ export function GlassIconButton({
   dotColor?: string;
   size?: number;
   prominent?: boolean;
+  keepInputFocus?: boolean;
 }) {
   const colors = useThemeColors();
   const dark = useAppColorScheme() === "dark";
@@ -719,6 +721,13 @@ export function GlassIconButton({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
+        {...(Platform.OS === "web" && keepInputFocus
+          ? ({
+              onMouseDown: (e: { preventDefault: () => void }) => {
+                e.preventDefault();
+              },
+            } as object)
+          : null)}
         onPressIn={() => {
           if (!reduce) scale.value = withSpring(0.92, { dampingRatio: 0.85, duration: 150 });
         }}
