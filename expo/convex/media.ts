@@ -706,3 +706,27 @@ export const deleteSpaceMediaKeys = internalAction({
     };
   },
 });
+
+export const mintSitePolaroidUploadUrls = internalAction({
+  args: {},
+  handler: async () => {
+    const cfg = getR2Config();
+    const put1 = await createSignedR2Url({
+      method: "PUT",
+      bucket: cfg.mediaBucket,
+      objectKey: "site/polaroid-1.webp",
+      contentType: "image/webp",
+      expiresInSec: 300,
+      config: cfg,
+    });
+    const put2 = await createSignedR2Url({
+      method: "PUT",
+      bucket: cfg.mediaBucket,
+      objectKey: "site/polaroid-2.webp",
+      contentType: "image/webp",
+      expiresInSec: 300,
+      config: cfg,
+    });
+    return { slot1Url: put1.url, slot2Url: put2.url };
+  },
+});
