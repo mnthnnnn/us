@@ -16,6 +16,7 @@ import type * as days from "../days.js";
 import type * as diary from "../diary.js";
 import type * as doodles from "../doodles.js";
 import type * as exports from "../exports.js";
+import type * as heartbeats from "../heartbeats.js";
 import type * as letters from "../letters.js";
 import type * as lib_daysCounter from "../lib/daysCounter.js";
 import type * as lib_pdf from "../lib/pdf.js";
@@ -47,6 +48,7 @@ declare const fullApi: ApiFromModules<{
   diary: typeof diary;
   doodles: typeof doodles;
   exports: typeof exports;
+  heartbeats: typeof heartbeats;
   letters: typeof letters;
   "lib/daysCounter": typeof lib_daysCounter;
   "lib/pdf": typeof lib_pdf;
