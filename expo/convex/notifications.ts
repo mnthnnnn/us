@@ -434,7 +434,9 @@ export const sendPlanReminders = internalMutation({
     const horizon = now + 24 * 60 * 60 * 1000;
     const plans = await ctx.db
       .query("plans")
-      .filter((q) => q.eq(q.field("stage"), "planned"))
+      .withIndex("by_stage_starts", (q) =>
+        q.eq("stage", "planned").gt("startsAt", now).lte("startsAt", horizon),
+      )
       .take(100);
 
     let sent = 0;

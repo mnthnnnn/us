@@ -3,11 +3,11 @@ import { internal } from "./_generated/api";
 
 const crons = cronJobs();
 
-// Server-validated scheduled letter & time-capsule unlocks.
-crons.interval("unlock due letters", { minutes: 5 }, internal.letters.unlockDueLetters);
+// Server-validated scheduled letter & time-capsule unlocks (every 30m to conserve Free quota; read queries still check unlockAt live).
+crons.interval("unlock due letters", { minutes: 30 }, internal.letters.unlockDueLetters);
 
-// Voluntary presence expiry cleanup.
-crons.interval("expire voluntary presence", { minutes: 15 }, internal.notifications.expirePresenceStatuses);
+// Voluntary presence expiry cleanup (every 1h; getPresence checks expiry live on read).
+crons.interval("expire voluntary presence", { hours: 1 }, internal.notifications.expirePresenceStatuses);
 
 // Timezone-aware gentle daily question reminder (max 1/day, never re-nudges).
 crons.interval("gentle daily question reminder", { hours: 1 }, internal.notifications.sendGentleDailyReminders);

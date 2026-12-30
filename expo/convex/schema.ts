@@ -416,6 +416,7 @@ export default defineSchema({
   })
     .index("by_space_stage", ["spaceId", "stage"])
     .index("by_space_starts", ["spaceId", "startsAt"])
+    .index("by_stage_starts", ["stage", "startsAt"])
     .searchIndex("search_title", {
       searchField: "title",
       filterFields: ["spaceId"],

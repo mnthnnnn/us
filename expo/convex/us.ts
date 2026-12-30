@@ -39,15 +39,15 @@ export const getHomeSummary = query({
       ctx.db.query("clips").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").first(),
       ctx.db.query("letters").withIndex("by_space_status_unlock", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(10),
       ctx.db.query("futureGoals").withIndex("by_space_status", (q) => q.eq("spaceId", args.spaceId).eq("status", "active")).take(10),
-      ctx.db.query("notifications").withIndex("by_recipient_created", (q) => q.eq("recipientId", userId)).order("desc").take(30),
-      ctx.db.query("messages").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(40),
+      ctx.db.query("notifications").withIndex("by_recipient_created", (q) => q.eq("recipientId", userId)).order("desc").take(15),
+      ctx.db.query("messages").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(15),
       ctx.db.query("dailyQuestions").withIndex("by_space_date", (q) => q.eq("spaceId", args.spaceId).eq("dateKey", todayDateKey)).unique(),
       ctx.db.query("homePins").withIndex("by_space_status_show", (q) => q.eq("spaceId", args.spaceId).eq("status", "active").lte("showFromAt", now)).order("desc").take(4),
       ctx.db.query("heartbeatStates").withIndex("by_space", (q) => q.eq("spaceId", args.spaceId)).take(4),
       Promise.all([
-        ctx.db.query("musicItems").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(50),
-        ctx.db.query("gratitude").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(50),
-        ctx.db.query("bucketList").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(50),
+        ctx.db.query("musicItems").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(20),
+        ctx.db.query("gratitude").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(20),
+        ctx.db.query("bucketList").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(20),
       ]),
     ]);
 

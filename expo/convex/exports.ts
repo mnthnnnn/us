@@ -172,7 +172,23 @@ export const listActiveSpaceIds = internalQuery({
   args: {},
   handler: async (ctx) => {
     const spaces = await ctx.db.query("spaces").take(100);
-    return spaces.filter((s) => s.status !== "disconnected").map((s) => s._id);
+    const active: typeof spaces[number]["_id"][] = [];
+    for (const s of spaces) {
+      if (s.status === "disconnected") continue;
+      const members = await ctx.db
+        .query("spaceMembers")
+        .withIndex("by_space_state", (q) => q.eq("spaceId", s._id).eq("state", "active"))
+        .take(2);
+      if (members.length < 2) continue;
+      // Skip throwaway automated test spaces so scheduled backups only process real spaces.
+      const users = await Promise.all(members.map((m) => ctx.db.get(m.userId)));
+      const allSynthetic = users.every((u) => {
+        const email = (u as { email?: string } | null)?.email ?? "";
+        return email.endsWith("@example.com") || email.endsWith("@us.app");
+      });
+      if (!allSynthetic) active.push(s._id);
+    }
+    return active;
   },
 });
 
