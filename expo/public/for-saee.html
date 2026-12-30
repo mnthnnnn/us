@@ -953,51 +953,7 @@
       color: var(--ink);
     }
 
-    /* 3. Two Heartbeats Teaser */
-    .hb-card {
-      text-align: center;
-      padding: 24px 20px;
-    }
-    .hb-svg {
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-      margin: 4px 0 8px;
-    }
-    .hb-card.beating .hb-svg {
-      transform: scale(1.12);
-    }
-    .hb-title {
-      font-family: "Cormorant Garamond", Georgia, serif;
-      font-style: italic;
-      font-size: 25px;
-      font-weight: 500;
-      margin: 0 0 14px;
-      color: var(--ink);
-    }
-    .hb-hold-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      min-width: 204px;
-      height: 48px;
-      padding: 0 22px;
-      border-radius: 999px;
-      background: var(--glass-strong);
-      border: 1px solid rgba(226, 194, 196, 0.85);
-      box-shadow: var(--shadow-card);
-      font-family: inherit;
-      font-size: 14px;
-      font-weight: 600;
-      color: var(--ink);
-      cursor: pointer;
-    }
-    .hb-note {
-      margin: 10px 0 0;
-      font-size: 12.5px;
-      color: var(--muted);
-    }
-
-    /* 4. Baby-Simple Install & APK Guide */
+    /* 3. Baby-Simple Install & APK Guide */
     .seg-tabs {
       display: flex;
       padding: 4px;
@@ -1485,7 +1441,7 @@
             </div>
             <div class="tl-item">
               <span class="tl-dot"></span>
-              <div class="tl-date">Two Hearts · One Rhythm</div>
+              <div class="tl-date">Our Private Space</div>
               <div class="tl-heading">Our own corner of the internet</div>
               <div class="tl-desc">Private photos, voice notes, sealed letters, calls, and live heartbeats — no noise, just us.</div>
             </div>
@@ -1535,24 +1491,7 @@
         </div>
       </section>
 
-      <!-- Below Fold Section 3: Two Heartbeats Teaser -->
-      <section aria-label="Two Heartbeats teaser">
-        <div class="section-kicker">TWO HEARTS · ONE RHYTHM</div>
-        <div id="hb-card" class="glass-card hb-card">
-          <svg class="hb-svg" width="82" height="72" viewBox="0 0 120 108" fill="none" aria-hidden="true">
-            <path d="M60 95 C60 95 16 67 16 37 C16 21 28.5 11 41.5 11 C50 11 56.8 15.6 60 22.2 C63.2 15.6 70 11 78.5 11 C91.5 11 104 21 104 37 C104 67 60 95 60 95 Z" stroke="#D9989E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="rgba(255,217,226,0.18)" />
-            <path d="M8 54 H39 L45 44 L51 64 L57 34 L63 72 L69 48 L74 54 H112" stroke="#D9989E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <h3 id="hb-title" class="hb-title">Feel my heartbeat</h3>
-          <button id="hb-hold-btn" type="button" class="hb-hold-btn">
-            <span>♡</span>
-            <span>Touch and hold</span>
-          </button>
-          <p id="hb-note" class="hb-note">Hold to feel a gentle pulse right here</p>
-        </div>
-      </section>
-
-      <!-- Below Fold Section 4: Install Guide + APK Package Info -->
+      <!-- Below Fold Section 3: Install Guide + APK Package Info -->
       <section id="install-guide-section" aria-label="How to install US">
         <div class="section-kicker">HOW TO INSTALL</div>
         <h2 class="section-title">Baby-simple setup</h2>
@@ -1871,37 +1810,6 @@
         reader.readAsDataURL(file);
         fileInput.value = "";
       });
-
-      // Two Heartbeats hold button
-      var hbCard = document.getElementById("hb-card");
-      var hbBtn = document.getElementById("hb-hold-btn");
-      var hbTitle = document.getElementById("hb-title");
-      var hbNote = document.getElementById("hb-note");
-      var hbTimer = null;
-
-      function startHb() {
-        hbCard.classList.add("beating");
-        hbTitle.textContent = "Heart beating...";
-        hbNote.textContent = "Feel every lub-dub, Saee ♥";
-        playHeartbeatThump();
-        if (navigator.vibrate) navigator.vibrate([26, 65, 38]);
-        clearInterval(hbTimer);
-        hbTimer = setInterval(function () {
-          playHeartbeatThump();
-          if (navigator.vibrate) navigator.vibrate([24, 65, 36]);
-        }, 840);
-      }
-      function stopHb() {
-        clearInterval(hbTimer);
-        hbTimer = null;
-        hbCard.classList.remove("beating");
-        hbTitle.textContent = "Feel my heartbeat";
-        hbNote.textContent = "Hold to feel a gentle pulse right here";
-      }
-      hbBtn.addEventListener("pointerdown", startHb);
-      hbBtn.addEventListener("pointerup", stopHb);
-      hbBtn.addEventListener("pointercancel", stopHb);
-      hbBtn.addEventListener("pointerleave", stopHb);
 
       // Install tabs
       var segAndroid = document.getElementById("seg-android");
