@@ -59,7 +59,8 @@ import {
   WarmReactionBar,
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
-import { impact, success, tick } from "@/lib/haptics";
+import { heartBurstHaptic, impact, success, tick } from "@/lib/haptics";
+import { playSoundCue } from "@/lib/sound";
 import { pickAndCompressPhoto, pickDocumentForUpload } from "@/lib/media/pickMedia";
 import { useR2UploadClient } from "@/lib/media/useR2UploadClient";
 import {
@@ -509,6 +510,7 @@ type ComposerProps = {
   onPickFile: () => void;
   onStartRecording: () => void;
   onStopRecording: () => void;
+  onStopAndSendRecording: () => void;
   onDiscardVoice: () => void;
   onSendVoice: () => void;
 };
@@ -541,6 +543,7 @@ const ChatComposer = memo(function ChatComposer({
   onPickFile,
   onStartRecording,
   onStopRecording,
+  onStopAndSendRecording,
   onDiscardVoice,
   onSendVoice,
 }: ComposerProps) {
@@ -685,11 +688,16 @@ const ChatComposer = memo(function ChatComposer({
             style={{ borderRadius: 22 }}
           >
             <Text className="text-[14px] font-medium text-foreground" style={tabularNums}>
-              Recording mono voice note · 0:{String(recordSeconds).padStart(2, "0")}
+              Recording · 0:{String(recordSeconds).padStart(2, "0")}
             </Text>
-            <GlassPill accent onPress={onStopRecording}>
-              <Text className="text-[13px] font-semibold text-foreground">Preview</Text>
-            </GlassPill>
+            <View className="flex-row items-center gap-2">
+              <GlassPill onPress={onStopRecording} className="min-h-[34px] px-3 py-1">
+                <Text className="text-[12.5px] font-medium text-foreground">Preview</Text>
+              </GlassPill>
+              <GlassPill accent onPress={onStopAndSendRecording} className="min-h-[34px] px-3.5 py-1">
+                <Text className="text-[13px] font-semibold text-foreground">Send</Text>
+              </GlassPill>
+            </View>
           </GlassSheet>
         ) : (
           <View className="flex-row items-center gap-2">
@@ -1449,13 +1457,9 @@ export function ChatScreen() {
     }
   };
 
-  const sendVoicePreview = async () => {
-    if (voicePreviewSec === null) return;
+  const dispatchVoiceNoteImmediate = async (note: RecordedVoiceNote) => {
     if (isLive) {
-      if (!recordedVoice) return;
-      const note = recordedVoice;
       const optClientId = `voice-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      // Show optimistic voice bubble immediately (0ms delay), then upload to R2 + send in background.
       setRecordedVoice(null);
       setVoicePreviewSec(null);
       setMediaError(null);
@@ -1493,6 +1497,47 @@ export function ChatScreen() {
         setOptimisticQueue((prev) => prev.filter((q) => q.clientId !== optClientId));
         setMediaBusy(false);
       }
+      return;
+    }
+    success();
+    sendChatMessage({
+      type: "voice",
+      body: `Voice note (${note.durationSec}s)`,
+      voiceDurationSec: note.durationSec,
+    });
+    setVoicePreviewSec(null);
+  };
+
+  const stopAndSendRecording = async () => {
+    if (!isLive || !recorderRef.current) {
+      const sec = Math.max(2, recordSeconds);
+      setRecording(false);
+      setRecordSeconds(0);
+      success();
+      sendChatMessage({
+        type: "voice",
+        body: `Voice note (${sec}s)`,
+        voiceDurationSec: sec,
+      });
+      return;
+    }
+    try {
+      const note = await recorderRef.current.stop();
+      recorderRef.current = null;
+      setRecording(false);
+      setRecordSeconds(0);
+      await dispatchVoiceNoteImmediate(note);
+    } catch (e) {
+      setRecording(false);
+      setMediaError(e instanceof Error ? e.message : "Could not finish voice note.");
+    }
+  };
+
+  const sendVoicePreview = async () => {
+    if (voicePreviewSec === null) return;
+    if (isLive) {
+      if (!recordedVoice) return;
+      await dispatchVoiceNoteImmediate(recordedVoice);
       return;
     }
     success();
@@ -1639,7 +1684,8 @@ export function ChatScreen() {
       const now = Date.now();
       const last = lastTapMap.current[msg.id] ?? 0;
       if (now - last < 280) {
-        impact();
+        heartBurstHaptic();
+        playSoundCue("petal");
         triggerMessageReact(msg, "Warmth");
         lastTapMap.current[msg.id] = 0;
         return;
@@ -1664,7 +1710,8 @@ export function ChatScreen() {
 
   const handleQuickHeart = useCallback(
     (msg: LiveDisplayMsg) => {
-      impact();
+      heartBurstHaptic();
+      playSoundCue("petal");
       triggerMessageReact(msg, "Warmth");
     },
     [triggerMessageReact],
@@ -1703,6 +1750,7 @@ export function ChatScreen() {
   }, [isLive, router, sendChatMessage]);
   const handleStartRecCb = useCallback(() => void startRecordingFlow(), [startRecordingFlow]);
   const handleStopRecCb = useCallback(() => void stopRecording(), [stopRecording]);
+  const handleStopAndSendRecCb = useCallback(() => void stopAndSendRecording(), [stopAndSendRecording]);
   const handleDiscardVoiceCb = useCallback(() => {
     setVoicePreviewSec(null);
     setRecordedVoice(null);
@@ -1993,6 +2041,7 @@ export function ChatScreen() {
         onPickFile={handlePickFileCb}
         onStartRecording={handleStartRecCb}
         onStopRecording={handleStopRecCb}
+        onStopAndSendRecording={handleStopAndSendRecCb}
         onDiscardVoice={handleDiscardVoiceCb}
         onSendVoice={handleSendVoiceCb}
       />

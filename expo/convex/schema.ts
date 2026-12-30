@@ -308,6 +308,7 @@ export default defineSchema({
     caption: v.string(),
     tags: v.array(v.string()),
     collectionId: v.optional(v.id("collections")),
+    lovedByUserIds: v.optional(v.array(v.id("users"))),
     createdAt: v.number(),
   }).index("by_space_created", ["spaceId", "createdAt"]),
 

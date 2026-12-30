@@ -67,7 +67,7 @@ const MOOD_CHOICES = [
 interface DiaryDisplayItem {
   id: string;
   rawId?: string;
-  sourceTable?: "diaryEntries" | "memories";
+  sourceTable?: "diaryEntries" | "memories" | "clips";
   sourceKind: string;
   title: string;
   caption: string;

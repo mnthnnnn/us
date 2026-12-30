@@ -123,7 +123,7 @@ function stickerBadge(kind: string, sticker?: string): { icon: string; label: st
 interface ScrapbookCardItem {
   id: string;
   rawId?: string;
-  sourceTable?: "diaryEntries" | "memories";
+  sourceTable?: "diaryEntries" | "memories" | "clips";
   dateIso: string;
   monthKey: string;
   kindLabel: string;

@@ -124,7 +124,13 @@ export async function startVoiceRecording(): Promise<ActiveVoiceRecorder> {
         stopTracks();
         const durationSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
         const arrayBuf = blob.arrayBuffer ? await blob.arrayBuffer() : new ArrayBuffer(0);
-        const waveform = await computeWaveformFromAudioBytes(arrayBuf);
+        // Race waveform extraction against a fast 160ms cap so voice send starts immediately without decode stall.
+        const waveform = await Promise.race<number[]>([
+          computeWaveformFromAudioBytes(arrayBuf),
+          new Promise<number[]>((resolve) =>
+            setTimeout(() => resolve(normalizeWaveform([], 24)), 160),
+          ),
+        ]);
         const url = g.URL!.createObjectURL(blob);
         const isMp4 = mime.startsWith("audio/mp4");
         return {

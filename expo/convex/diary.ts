@@ -7,7 +7,7 @@ import { getPartnerUserId, requireMember, sanitizeLetterForMember } from "./lib/
 export interface UnifiedDiaryEntry {
   id: string;
   rawId?: string;
-  sourceTable?: "diaryEntries" | "memories";
+  sourceTable?: "diaryEntries" | "memories" | "clips";
   sourceKind:
     | "diary"
     | "memory"
@@ -134,7 +134,7 @@ export const listUnifiedDiary = query({
         thumbR2Key: m.thumbR2Key,
         placeLabel: m.placeLabel,
         canEdit: m.authorId === userId,
-        canDelete: false,
+        canDelete: m.authorId === userId,
         lovedByMe: m.isFavourite,
         loveCount: m.isFavourite ? 1 : 0,
       });
@@ -144,6 +144,8 @@ export const listUnifiedDiary = query({
       const dateIso = toIsoDay(c.createdAt);
       items.push({
         id: `clip-${c._id}`,
+        rawId: c._id,
+        sourceTable: "clips",
         sourceKind: "clip",
         title: c.caption || "Private Clip",
         caption: `Short clip · ${Math.round(c.durationSec)}s`,
@@ -154,10 +156,10 @@ export const listUnifiedDiary = query({
         r2Key: c.posterR2Key,
         thumbR2Key: c.posterR2Key,
         videoR2Key: c.r2Key,
-        canEdit: false,
-        canDelete: false,
-        lovedByMe: false,
-        loveCount: 0,
+        canEdit: c.authorId === userId,
+        canDelete: c.authorId === userId,
+        lovedByMe: (c.lovedByUserIds ?? []).includes(userId),
+        loveCount: (c.lovedByUserIds ?? []).length,
       });
     }
 
@@ -417,7 +419,7 @@ export const updateDiaryEntry = mutation({
   args: {
     spaceId: v.id("spaces"),
     entryId: v.string(),
-    sourceTable: v.union(v.literal("diaryEntries"), v.literal("memories")),
+    sourceTable: v.union(v.literal("diaryEntries"), v.literal("memories"), v.literal("clips")),
     title: v.optional(v.string()),
     caption: v.optional(v.string()),
     dateIso: v.optional(v.string()),
@@ -439,6 +441,17 @@ export const updateDiaryEntry = mutation({
           : {}),
         ...(args.sticker !== undefined ? { sticker: args.sticker.trim().slice(0, 32) } : {}),
       });
+      return { updated: true };
+    }
+
+    if (args.sourceTable === "clips") {
+      const clipId = ctx.db.normalizeId("clips", args.entryId);
+      if (!clipId) throw new Error("Clip not found.");
+      const clip = await ctx.db.get(clipId);
+      if (!clip || clip.spaceId !== args.spaceId) throw new Error("Clip not found.");
+      if (clip.authorId !== userId) throw new Error("Forbidden: only the author can edit this video.");
+      const nextCaption = (args.caption ?? args.title ?? clip.caption).trim().slice(0, 1000);
+      await ctx.db.patch(clipId, { caption: nextCaption });
       return { updated: true };
     }
 
@@ -468,22 +481,80 @@ export const deleteDiaryEntry = mutation({
   },
   handler: async (ctx, args) => {
     const { userId } = await requireMember(ctx, args.spaceId);
-    const id = ctx.db.normalizeId("diaryEntries", args.entryId);
-    if (!id) throw new Error("Diary entry not found.");
-    const doc = await ctx.db.get(id);
-    if (!doc || doc.spaceId !== args.spaceId) throw new Error("Diary entry not found.");
-    if (doc.authorId !== userId) throw new Error("Forbidden: only the author can delete this entry.");
-    const candidateKeys = [doc.r2Key, doc.thumbR2Key, doc.voiceR2Key].filter(
-      (k): k is string => Boolean(k),
-    );
-    await ctx.db.delete(id);
-    if (candidateKeys.length > 0) {
-      await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
-        spaceId: args.spaceId,
-        candidateKeys,
-      });
+    const diaryId = ctx.db.normalizeId("diaryEntries", args.entryId);
+    if (diaryId) {
+      const doc = await ctx.db.get(diaryId);
+      if (!doc || doc.spaceId !== args.spaceId) throw new Error("Diary entry not found.");
+      if (doc.authorId !== userId) throw new Error("Forbidden: only the author can delete this entry.");
+      const candidateKeys = [doc.r2Key, doc.thumbR2Key, doc.voiceR2Key].filter(
+        (k): k is string => Boolean(k),
+      );
+      if (doc.kind === "clip" && doc.r2Key) {
+        const linkedClips = await ctx.db
+          .query("clips")
+          .withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId))
+          .take(200);
+        await Promise.all(
+          linkedClips
+            .filter((c) => c.authorId === userId && c.r2Key === doc.r2Key)
+            .map((c) => ctx.db.delete(c._id)),
+        );
+      }
+      await ctx.db.delete(diaryId);
+      if (candidateKeys.length > 0) {
+        await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
+          spaceId: args.spaceId,
+          candidateKeys,
+        });
+      }
+      return { deleted: true };
     }
-    return { deleted: true };
+
+    const memId = ctx.db.normalizeId("memories", args.entryId);
+    if (memId) {
+      const mem = await ctx.db.get(memId);
+      if (!mem || mem.spaceId !== args.spaceId) throw new Error("Memory not found.");
+      if (mem.authorId !== userId) throw new Error("Forbidden: only the author can delete this entry.");
+      const candidateKeys = [mem.r2Key, mem.thumbR2Key].filter((k): k is string => Boolean(k));
+      await ctx.db.delete(memId);
+      if (candidateKeys.length > 0) {
+        await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
+          spaceId: args.spaceId,
+          candidateKeys,
+        });
+      }
+      return { deleted: true };
+    }
+
+    const clipId = ctx.db.normalizeId("clips", args.entryId);
+    if (clipId) {
+      const clip = await ctx.db.get(clipId);
+      if (!clip || clip.spaceId !== args.spaceId) throw new Error("Clip not found.");
+      if (clip.authorId !== userId) throw new Error("Forbidden: only the author can delete this entry.");
+      const candidateKeys = [clip.r2Key, clip.posterR2Key].filter((k): k is string => Boolean(k));
+      const [mems, diaryRows] = await Promise.all([
+        ctx.db.query("memories").withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId)).take(200),
+        ctx.db.query("diaryEntries").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(200),
+      ]);
+      await Promise.all([
+        ...mems
+          .filter((m) => m.kind === "clip" && m.authorId === userId && (m.r2Key === clip.r2Key || m.r2Key === clip.posterR2Key))
+          .map((m) => ctx.db.delete(m._id)),
+        ...diaryRows
+          .filter((d) => d.kind === "clip" && d.authorId === userId && d.r2Key === clip.r2Key)
+          .map((d) => ctx.db.delete(d._id)),
+      ]);
+      await ctx.db.delete(clipId);
+      if (candidateKeys.length > 0) {
+        await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
+          spaceId: args.spaceId,
+          candidateKeys,
+        });
+      }
+      return { deleted: true };
+    }
+
+    throw new Error("Diary entry not found.");
   },
 });
 
@@ -491,7 +562,7 @@ export const toggleDiaryHeart = mutation({
   args: {
     spaceId: v.id("spaces"),
     entryId: v.string(),
-    sourceTable: v.union(v.literal("diaryEntries"), v.literal("memories")),
+    sourceTable: v.union(v.literal("diaryEntries"), v.literal("memories"), v.literal("clips")),
   },
   handler: async (ctx, args) => {
     const { userId } = await requireMember(ctx, args.spaceId);
@@ -504,6 +575,17 @@ export const toggleDiaryHeart = mutation({
       const exists = current.includes(userId);
       const next = exists ? current.filter((x) => x !== userId) : [...current, userId];
       await ctx.db.patch(id, { lovedByUserIds: next });
+      return { loved: !exists };
+    }
+    if (args.sourceTable === "clips") {
+      const clipId = ctx.db.normalizeId("clips", args.entryId);
+      if (!clipId) throw new Error("Clip not found.");
+      const clip = await ctx.db.get(clipId);
+      if (!clip || clip.spaceId !== args.spaceId) throw new Error("Clip not found.");
+      const current = clip.lovedByUserIds ?? [];
+      const exists = current.includes(userId);
+      const next = exists ? current.filter((x) => x !== userId) : [...current, userId];
+      await ctx.db.patch(clipId, { lovedByUserIds: next });
       return { loved: !exists };
     }
     const memId = ctx.db.normalizeId("memories", args.entryId);

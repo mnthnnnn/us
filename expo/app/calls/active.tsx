@@ -20,6 +20,8 @@ import {
   createPeerSession,
   enableCameraOnPeer,
   isWebRtcAvailable,
+  optimizeOpusLowLatencySdp,
+  probeAudioPipelineHealth,
   switchCameraFacing,
   type RtcStreamHandle,
 } from "@/lib/calls/webrtcEngine";
@@ -99,19 +101,48 @@ function WebAudioSink({
     onAudioElRef.current(el);
   }, []);
 
-  // Only bind srcObject & start playback when stream actually changes — never on the 1-second timer tick!
+  // Only bind srcObject & start playback when stream or its audio track changes — plus keep-alive watchdog if browser pauses audio.
+  const audioTrackId = stream?.getAudioTracks?.()[0]?.id ?? "";
   useEffect(() => {
-    const el = elRef.current;
+    const el = elRef.current as
+      | ({
+          srcObject?: unknown;
+          muted?: boolean;
+          volume?: number;
+          paused?: boolean;
+          ended?: boolean;
+          play?: () => Promise<void>;
+        })
+      | null;
     if (!el || !stream) return;
     if (el.srcObject !== stream) {
       el.srcObject = stream;
     }
     el.muted = false;
-    void el
-      .play?.()
-      .then(() => onBlockedRef.current(false))
-      .catch(() => onBlockedRef.current(true));
-  }, [stream]);
+    el.volume = speaker ? 1 : 0.72;
+    const ensurePlaying = () => {
+      void el
+        .play?.()
+        .then(() => onBlockedRef.current(false))
+        .catch(() => onBlockedRef.current(true));
+    };
+    ensurePlaying();
+
+    const audioTrack = stream.getAudioTracks?.()[0] as
+      | { addEventListener?: (e: string, cb: () => void) => void; removeEventListener?: (e: string, cb: () => void) => void }
+      | undefined;
+    audioTrack?.addEventListener?.("unmute", ensurePlaying);
+
+    const watchdog = setInterval(() => {
+      if (el.paused && !el.ended) {
+        ensurePlaying();
+      }
+    }, 2500);
+    return () => {
+      clearInterval(watchdog);
+      audioTrack?.removeEventListener?.("unmute", ensurePlaying);
+    };
+  }, [stream, audioTrackId, speaker]);
 
   useEffect(() => {
     if (elRef.current) {
@@ -126,6 +157,72 @@ function WebAudioSink({
     playsInline: true,
     style: { position: "absolute", width: 0, height: 0, opacity: 0, pointerEvents: "none" },
   });
+}
+
+function formatCallDuration(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const mm = Math.floor(safe / 60);
+  const ss = String(safe % 60).padStart(2, "0");
+  return `${mm}m ${ss}s`;
+}
+
+function CallStatusPill({
+  startedAtMs,
+  peerConnected,
+  backgroundPaused,
+  reconnecting,
+  iceRoute,
+  hasTurnRelay,
+}: {
+  startedAtMs: number;
+  peerConnected: boolean;
+  backgroundPaused: boolean;
+  reconnecting: boolean;
+  iceRoute: "direct" | "relay" | null;
+  hasTurnRelay: boolean;
+}) {
+  const [seconds, setSeconds] = useState(() =>
+    Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)),
+  );
+  useEffect(() => {
+    const id = setInterval(() => {
+      setSeconds(Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [startedAtMs]);
+
+  return (
+    <View
+      className="flex-row items-center gap-2 rounded-full px-3.5 py-1"
+      style={{
+        backgroundColor: "rgba(255,248,240,0.16)",
+        borderWidth: 1,
+        borderColor: "rgba(255,255,255,0.28)",
+      }}
+    >
+      <View
+        className="h-2 w-2 rounded-full"
+        style={{ backgroundColor: peerConnected ? "#4ADE80" : "#E86A92" }}
+      />
+      <Text className="text-[13.5px] font-medium text-[#FFF8F0]" style={tabularNums}>
+        {backgroundPaused
+          ? "Paused cleanly"
+          : reconnecting
+            ? "Reconnecting..."
+            : `${formatCallDuration(seconds)} · ${
+                peerConnected
+                  ? iceRoute === "relay"
+                    ? "Live · TURN Relay"
+                    : hasTurnRelay
+                      ? "Live · Direct (STUN)"
+                      : "Live · Direct"
+                  : hasTurnRelay
+                    ? "Connecting (STUN + TURN)..."
+                    : "Connecting (STUN)..."
+              }`}
+      </Text>
+    </View>
+  );
 }
 
 export default function ActiveCallScreen() {
@@ -155,7 +252,7 @@ export default function ActiveCallScreen() {
   const { partnerAvatarSrc, selfAvatarSrc } = useSpaceAvatars();
   const resolvedPartnerAvatar = partnerAvatarSrc ?? (partnerPreview.uri ? { uri: partnerPreview.uri } : null);
 
-  const [seconds, setSeconds] = useState(0);
+  const [startedAtMs] = useState(() => Date.now());
   const [muted, setMuted] = useState(false);
   const [speaker, setSpeaker] = useState(mode === "video");
   const [cameraOn, setCameraOn] = useState(mode === "video");
@@ -173,12 +270,16 @@ export default function ActiveCallScreen() {
 
   const pcRef = useRef<Awaited<ReturnType<typeof createPeerSession>>["pc"] | null>(null);
   const localStreamRef = useRef<RtcStreamHandle | null>(null);
+  const remoteStreamRef = useRef<RtcStreamHandle | null>(null);
   const remoteAudioElRef = useRef<{ play?: () => Promise<void>; muted?: boolean; volume?: number } | null>(null);
   const addedIceRef = useRef<Set<string>>(new Set());
   const offeredRef = useRef(false);
   const lastProcessedOfferRef = useRef<string | null>(null);
   const lastProcessedAnswerRef = useRef<string | null>(null);
   const pendingIceRef = useRef<unknown[]>([]);
+  const signalQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const lastAudioBytesRef = useRef<number>(0);
+  const stalledAudioChecksRef = useRef<number>(0);
 
   const triggerIceRestart = useCallback(async () => {
     if (!isLive || !live.spaceId || !callId || !pcRef.current) return;
@@ -191,7 +292,8 @@ export default function ActiveCallScreen() {
         iceTransportPolicy: "all",
       });
       if (role === "caller") {
-        const offer = await pcRef.current.createOffer({ iceRestart: true });
+        const rawOffer = await pcRef.current.createOffer({ iceRestart: true });
+        const offer = optimizeOpusLowLatencySdp(rawOffer);
         await pcRef.current.setLocalDescription(offer);
         const serialized = JSON.stringify(offer);
         lastProcessedOfferRef.current = serialized;
@@ -207,10 +309,34 @@ export default function ActiveCallScreen() {
     }
   }, [callId, getIceServers, isLive, live.spaceId, role, sendSignal]);
 
+  // Monitor live RTP audio flow so any silent drop or runaway jitter auto-heals immediately
   useEffect(() => {
-    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
+    if (!isLive || !peerConnected || !pcReadySeq) return;
+    lastAudioBytesRef.current = 0;
+    stalledAudioChecksRef.current = 0;
+    const id = setInterval(() => {
+      const pc = pcRef.current;
+      if (!pc || pc.signalingState === "closed") return;
+      void probeAudioPipelineHealth(pc).then((snap) => {
+        if (!snap) return;
+        const stalled =
+          (snap.inboundBytes > 0 && snap.inboundBytes === lastAudioBytesRef.current) ||
+          (snap.avgJitterMs !== null && snap.avgJitterMs > 450);
+        lastAudioBytesRef.current = snap.inboundBytes;
+        if (stalled) {
+          stalledAudioChecksRef.current += 1;
+          if (stalledAudioChecksRef.current >= 2) {
+            stalledAudioChecksRef.current = 0;
+            setReconnecting(true);
+            void triggerIceRestart();
+          }
+        } else {
+          stalledAudioChecksRef.current = 0;
+        }
+      });
+    }, 3500);
     return () => clearInterval(id);
-  }, []);
+  }, [isLive, pcReadySeq, peerConnected, triggerIceRestart]);
 
   useEffect(() => {
     if (!isLive || !live.spaceId || !callId) return;
@@ -238,7 +364,7 @@ export default function ActiveCallScreen() {
     const queueOutgoingIce = (candJson: string) => {
       pendingOutgoingIce.push(candJson);
       if (!iceFlushTimer) {
-        iceFlushTimer = setTimeout(flushOutgoingIce, 45);
+        iceFlushTimer = setTimeout(flushOutgoingIce, 15);
       }
     };
 
@@ -253,7 +379,10 @@ export default function ActiveCallScreen() {
           mode: mode === "video" ? "video" : "audio",
           onIceCandidate: queueOutgoingIce,
           onRemoteStream: (stream) => {
-            if (!cancelled) setRemoteStream(stream);
+            if (!cancelled) {
+              remoteStreamRef.current = stream;
+              setRemoteStream(stream);
+            }
           },
           onRouteDetected: (route) => {
             if (!cancelled) setIceRoute(route);
@@ -269,7 +398,7 @@ export default function ActiveCallScreen() {
                 status: "connected",
               }).catch(() => {});
             } else if (connState === "disconnected" || connState === "checking") {
-              setReconnecting(true);
+              if (!remoteStreamRef.current) setReconnecting(true);
             } else if (connState === "failed") {
               setReconnecting(true);
               void triggerIceRestart();
@@ -295,7 +424,8 @@ export default function ActiveCallScreen() {
 
         if (role === "caller" && !offeredRef.current) {
           offeredRef.current = true;
-          const offer = await session.pc.createOffer();
+          const rawOffer = await session.pc.createOffer();
+          const offer = optimizeOpusLowLatencySdp(rawOffer);
           await session.pc.setLocalDescription(offer);
           const serializedOffer = JSON.stringify(offer);
           lastProcessedOfferRef.current = serializedOffer;
@@ -322,14 +452,16 @@ export default function ActiveCallScreen() {
     };
   }, [callId, getIceServers, isLive, live.spaceId, mode, role, sendSignal, triggerIceRestart, updateCallState]);
 
-  // Automatic STUN -> TURN ICE restart if peer connection stalls on strict mobile carrier NAT
+  // Automatic STUN -> TURN ICE restart ONLY if peer connection & remote audio stalled at 8s.
   useEffect(() => {
-    if (!isLive || peerConnected || !pcReadySeq || role !== "caller") return;
+    if (!isLive || peerConnected || remoteStream || !pcReadySeq || role !== "caller") return;
     const stallTimer = setTimeout(() => {
-      void triggerIceRestart();
+      if (!remoteStreamRef.current) {
+        void triggerIceRestart();
+      }
     }, 8000);
     return () => clearTimeout(stallTimer);
-  }, [isLive, pcReadySeq, peerConnected, role, triggerIceRestart]);
+  }, [isLive, pcReadySeq, peerConnected, remoteStream, role, triggerIceRestart]);
 
   useEffect(() => {
     const pc = pcRef.current;
@@ -348,7 +480,8 @@ export default function ActiveCallScreen() {
           const offer = JSON.parse(liveCall.offerSdp) as { type: string; sdp: string };
           lastProcessedOfferRef.current = liveCall.offerSdp;
           await pc.setRemoteDescription(offer);
-          const answer = await pc.createAnswer();
+          const rawAnswer = await pc.createAnswer();
+          const answer = optimizeOpusLowLatencySdp(rawAnswer);
           await pc.setLocalDescription(answer);
           const serializedAnswer = JSON.stringify(answer);
           lastProcessedAnswerRef.current = serializedAnswer;
@@ -400,19 +533,20 @@ export default function ActiveCallScreen() {
       }
     };
 
-    void handleSignals().catch(() => {});
+    signalQueueRef.current = signalQueueRef.current
+      .then(() => handleSignals())
+      .catch(() => {});
   }, [callId, live.spaceId, live.userId, liveCall, pcReadySeq, sendSignal]);
 
   useEffect(() => {
     if (!isLive || !liveCall) return;
     if (["ended", "missed", "declined", "failed"].includes(liveCall.status)) {
-      const mm = Math.floor(seconds / 60);
-      const ss = String(seconds % 60).padStart(2, "0");
+      const dur = formatCallDuration((Date.now() - startedAtMs) / 1000);
       router.replace(
-        `/calls/ended?mode=${mode}&reason=${liveCall.status}&duration=${encodeURIComponent(`${mm}m ${ss}s`)}`,
+        `/calls/ended?mode=${mode}&reason=${liveCall.status}&duration=${encodeURIComponent(dur)}`,
       );
     }
-  }, [isLive, liveCall, mode, router, seconds]);
+  }, [isLive, liveCall, mode, router, startedAtMs]);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (next) => {
@@ -425,7 +559,10 @@ export default function ActiveCallScreen() {
       if (!isBg && reconnecting && role === "caller" && pcRef.current && live.spaceId && callId) {
         void pcRef.current
           .createOffer({ iceRestart: true })
-          .then((offer) => pcRef.current?.setLocalDescription(offer).then(() => offer))
+          .then((raw) => {
+            const offer = optimizeOpusLowLatencySdp(raw);
+            return pcRef.current?.setLocalDescription(offer).then(() => offer);
+          })
           .then((offer) => {
             if (offer) {
               return sendSignal({
@@ -451,10 +588,6 @@ export default function ActiveCallScreen() {
     const videoTracks = localStreamRef.current?.getVideoTracks() ?? [];
     for (const vt of videoTracks) vt.enabled = cameraOn && !backgroundPaused;
   }, [backgroundPaused, cameraOn]);
-
-  const mm = Math.floor(seconds / 60);
-  const ss = String(seconds % 60).padStart(2, "0");
-  const durationLabel = `${mm}m ${ss}s`;
 
   const remoteHasVideo = (remoteStream?.getVideoTracks() ?? []).some((t) => t.readyState !== "ended");
   const showVideoStage = cameraOn || remoteHasVideo;
@@ -485,7 +618,8 @@ export default function ActiveCallScreen() {
       setCameraOn(true);
       setRtcNote(null);
       if (res.needsRenegotiation && pcRef.current.signalingState === "stable") {
-        const offer = await pcRef.current.createOffer();
+        const rawOffer = await pcRef.current.createOffer();
+        const offer = optimizeOpusLowLatencySdp(rawOffer);
         await pcRef.current.setLocalDescription(offer);
         const serializedOffer = JSON.stringify(offer);
         lastProcessedOfferRef.current = serializedOffer;
@@ -520,6 +654,8 @@ export default function ActiveCallScreen() {
 
   const handleHangUp = async () => {
     impact();
+    const totalSec = Math.max(0, Math.round((Date.now() - startedAtMs) / 1000));
+    const finalDur = formatCallDuration(totalSec);
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     pcRef.current?.close();
     if (isLive && live.spaceId && callId) {
@@ -527,13 +663,13 @@ export default function ActiveCallScreen() {
         spaceId: live.spaceId,
         callId: callId as Id<"calls">,
         status: "ended",
-        durationSec: seconds,
+        durationSec: totalSec,
       }).catch(() => {});
-      router.replace(`/calls/ended?mode=${mode}&reason=ended&duration=${encodeURIComponent(durationLabel)}`);
+      router.replace(`/calls/ended?mode=${mode}&reason=ended&duration=${encodeURIComponent(finalDur)}`);
       return;
     }
-    logCallOutcome(mode === "video" ? "video" : "audio", "connected", durationLabel);
-    router.replace(`/calls/ended?mode=${mode}&reason=ended&duration=${encodeURIComponent(durationLabel)}`);
+    logCallOutcome(mode === "video" ? "video" : "audio", "connected", finalDur);
+    router.replace(`/calls/ended?mode=${mode}&reason=ended&duration=${encodeURIComponent(finalDur)}`);
   };
 
   return (
@@ -578,36 +714,14 @@ export default function ActiveCallScreen() {
             {showVideoStage ? "IN VIDEO CALL" : "IN AUDIO CALL"} · NEVER RECORDED
           </Text>
           <Text className="font-display text-[34px] text-[#FFF8F0]">{partnerName}</Text>
-          <View
-            className="flex-row items-center gap-2 rounded-full px-3.5 py-1"
-            style={{
-              backgroundColor: "rgba(255,248,240,0.16)",
-              borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.28)",
-            }}
-          >
-            <View
-              className="h-2 w-2 rounded-full"
-              style={{ backgroundColor: peerConnected ? "#4ADE80" : "#E86A92" }}
-            />
-            <Text className="text-[13.5px] font-medium text-[#FFF8F0]" style={tabularNums}>
-              {backgroundPaused
-                ? "Paused cleanly"
-                : reconnecting
-                  ? "Reconnecting..."
-                  : `${durationLabel} · ${
-                      peerConnected
-                        ? iceRoute === "relay"
-                          ? "Live · TURN Relay"
-                          : hasTurnRelay
-                            ? "Live · Direct (STUN)"
-                            : "Live · Direct"
-                        : hasTurnRelay
-                          ? "Connecting (STUN + TURN)..."
-                          : "Connecting (STUN)..."
-                    }`}
-            </Text>
-          </View>
+          <CallStatusPill
+            startedAtMs={startedAtMs}
+            peerConnected={peerConnected}
+            backgroundPaused={backgroundPaused}
+            reconnecting={reconnecting}
+            iceRoute={iceRoute}
+            hasTurnRelay={hasTurnRelay}
+          />
           {rtcNote ? (
             <Text className="mt-1 text-center text-[12px] text-[#C9A9BA]">{rtcNote}</Text>
           ) : null}

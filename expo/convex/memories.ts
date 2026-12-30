@@ -394,3 +394,87 @@ export const addMemoryNote = mutation({
     return { id };
   },
 });
+
+export const deleteMemory = mutation({
+  args: {
+    spaceId: v.id("spaces"),
+    memoryId: v.id("memories"),
+  },
+  handler: async (ctx, args) => {
+    const { userId } = await requireMember(ctx, args.spaceId);
+    const mem = await ctx.db.get(args.memoryId);
+    if (!mem || mem.spaceId !== args.spaceId) throw new Error("Memory not found.");
+    if (mem.authorId !== userId) {
+      throw new Error("Forbidden: only the uploader can delete this memory.");
+    }
+
+    const candidateKeys = [mem.r2Key, mem.thumbR2Key].filter((k): k is string => Boolean(k));
+    const [reactions, comments] = await Promise.all([
+      ctx.db.query("memoryReactions").withIndex("by_memory", (q) => q.eq("memoryId", mem._id)).take(20),
+      ctx.db.query("memoryComments").withIndex("by_memory_created", (q) => q.eq("memoryId", mem._id)).take(100),
+    ]);
+    await Promise.all([
+      ...reactions.map((r) => ctx.db.delete(r._id)),
+      ...comments.map((c) => ctx.db.delete(c._id)),
+    ]);
+    await ctx.db.delete(mem._id);
+
+    if (candidateKeys.length > 0) {
+      await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
+        spaceId: args.spaceId,
+        candidateKeys,
+      });
+    }
+    return { deleted: true };
+  },
+});
+
+export const deleteClip = mutation({
+  args: {
+    spaceId: v.id("spaces"),
+    clipId: v.id("clips"),
+  },
+  handler: async (ctx, args) => {
+    const { userId } = await requireMember(ctx, args.spaceId);
+    const clip = await ctx.db.get(args.clipId);
+    if (!clip || clip.spaceId !== args.spaceId) throw new Error("Clip not found.");
+    if (clip.authorId !== userId) {
+      throw new Error("Forbidden: only the uploader can delete this clip.");
+    }
+
+    const candidateKeys = [clip.r2Key, clip.posterR2Key].filter((k): k is string => Boolean(k));
+    const [comments, mems, diaryRows] = await Promise.all([
+      ctx.db.query("clipComments").withIndex("by_clip_created", (q) => q.eq("clipId", clip._id)).take(100),
+      ctx.db.query("memories").withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId)).take(300),
+      ctx.db.query("diaryEntries").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(300),
+    ]);
+
+    const linkedMems = mems.filter(
+      (m) =>
+        m.kind === "clip" &&
+        m.authorId === userId &&
+        (m.r2Key === clip.r2Key || m.r2Key === clip.posterR2Key || m.thumbR2Key === clip.posterR2Key),
+    );
+    const linkedDiary = diaryRows.filter(
+      (d) =>
+        d.kind === "clip" &&
+        d.authorId === userId &&
+        (d.r2Key === clip.r2Key || d.thumbR2Key === clip.posterR2Key),
+    );
+
+    await Promise.all([
+      ...comments.map((c) => ctx.db.delete(c._id)),
+      ...linkedMems.map((m) => ctx.db.delete(m._id)),
+      ...linkedDiary.map((d) => ctx.db.delete(d._id)),
+    ]);
+    await ctx.db.delete(clip._id);
+
+    if (candidateKeys.length > 0) {
+      await ctx.scheduler.runAfter(0, internal.media.deleteSpaceMediaKeys, {
+        spaceId: args.spaceId,
+        candidateKeys,
+      });
+    }
+    return { deleted: true };
+  },
+});

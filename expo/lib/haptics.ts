@@ -33,7 +33,7 @@ function pulseWebVibration(pattern: number | number[]) {
 export function tick() {
   if (!getHapticsEnabled()) return;
   if (Platform.OS === "web") {
-    pulseWebVibration(8);
+    pulseWebVibration(18);
     return;
   }
   if (Platform.OS !== "android") {
@@ -49,7 +49,7 @@ export function tick() {
 export function success() {
   if (!getHapticsEnabled()) return;
   if (Platform.OS === "web") {
-    pulseWebVibration([14, 45, 22]);
+    pulseWebVibration([28, 55, 36]);
     return;
   }
   if (Platform.OS === "android") {
@@ -63,23 +63,23 @@ export function success() {
 export function impact() {
   if (!getHapticsEnabled()) return;
   if (Platform.OS === "web") {
-    pulseWebVibration(12);
+    pulseWebVibration(32);
     return;
   }
   if (Platform.OS === "android") {
-    Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Gesture_End).catch(() =>
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() =>
       Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Context_Click).catch(() => {}),
     );
     return;
   }
-  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 }
 
 /** Matched two-beat heartbeat thump (lub-dub) for pings, merge-circles unlock & Little Window heart. */
 export function heartbeatHaptic() {
   if (!getHapticsEnabled()) return;
   if (Platform.OS === "web") {
-    pulseWebVibration([35, 90, 26]);
+    pulseWebVibration([48, 85, 38]);
     return;
   }
   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -116,17 +116,17 @@ export function heartbeatLubDubHaptic(intensity = 0.5) {
   }, 155);
 }
 
-/** Gentle petal heart burst haptic. */
+/** Gentle petal heart burst haptic — unmistakable lub-dub pulse when heart is tapped. */
 export function heartBurstHaptic() {
   if (!getHapticsEnabled()) return;
   if (Platform.OS === "web") {
-    pulseWebVibration([12, 40, 16]);
+    pulseWebVibration([42, 65, 52]);
     return;
   }
-  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
   setTimeout(() => {
-    Haptics.selectionAsync().catch(() => {});
-  }, 90);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  }, 100);
 }
 
 /** Soft double-tap error haptic (never harsh buzzer). */

@@ -37,7 +37,8 @@ import {
   WarmReactionBar,
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
-import { impact, success, tick } from "@/lib/haptics";
+import { heartBurstHaptic, impact, success, tick } from "@/lib/haptics";
+import { playSoundCue } from "@/lib/sound";
 import { symbolProps } from "@/lib/symbols";
 import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
@@ -182,6 +183,7 @@ export default function ClipsFeedScreen() {
     { initialNumItems: 15 },
   );
   const addClipCommentLive = useMutation(api.memories.addClipComment);
+  const deleteClipLive = useMutation(api.memories.deleteClip);
 
   const signedUrls = useR2Urls(
     live.spaceId,
@@ -196,6 +198,8 @@ export default function ClipsFeedScreen() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [commentTargetId, setCommentTargetId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState("");
+  const [confirmDeleteClipId, setConfirmDeleteClipId] = useState<string | null>(null);
+  const [deletingClip, setDeletingClip] = useState(false);
   const [sharedToast, setSharedToast] = useState<string | null>(null);
   const [burstMap, setBurstMap] = useState<Record<string, number>>({});
   const lastTapRef = useRef<Record<string, number>>({});
@@ -213,6 +217,7 @@ export default function ClipsFeedScreen() {
           caption: c.caption,
           addedBy:
             c.authorName || (c.authorId === live.userId ? live.selfName : live.partnerName),
+          canDelete: c.authorId === live.userId,
           sizeLabel: sizeMb,
           dateLabel: new Date(c.createdAt).toLocaleDateString([], { month: "short", day: "numeric" }),
           durationLabel: `0:${String(Math.round(c.durationSec)).padStart(2, "0")}`,
@@ -242,6 +247,7 @@ export default function ClipsFeedScreen() {
       .filter((m) => m.isClip)
       .map((m) => ({
         ...m,
+        canDelete: false,
         sizeLabel: undefined as string | undefined,
         videoUrl: m.localVideoUri,
         posterUrl: m.localPosterUri ?? m.localPhotoUri,
@@ -255,6 +261,7 @@ export default function ClipsFeedScreen() {
         title: idx === 0 ? "Just the two of us" : c.caption,
         caption: c.caption,
         addedBy: (idx % 2 === 0 ? "Manthan" : "Saee") as "Manthan" | "Saee",
+        canDelete: false,
         sizeLabel: undefined as string | undefined,
         dateLabel: new Date(c.capturedAt).toLocaleDateString([], { month: "short", day: "numeric" }),
         durationLabel: `0:${String(Math.max(1, c.durationSec)).padStart(2, "0")}`,
@@ -402,7 +409,8 @@ export default function ClipsFeedScreen() {
                 const now = Date.now();
                 const last = lastTapRef.current[item.id] ?? 0;
                 if (now - last < 280) {
-                  impact();
+                  heartBurstHaptic();
+                  playSoundCue("petal");
                   setBurstMap((p) => ({ ...p, [item.id]: (p[item.id] ?? 0) + 1 }));
                   if (!item.isLiveItem) toggleMemoryFavourite(item.id);
                   lastTapRef.current[item.id] = 0;
@@ -486,8 +494,10 @@ export default function ClipsFeedScreen() {
                   {/* Floating Liquid Glass Action Rail */}
                   <View className="items-center gap-3">
                     <GlassPill
+                      accessibilityLabel="Love clip"
                       onPress={() => {
-                        impact();
+                        heartBurstHaptic();
+                        playSoundCue("petal");
                         setBurstMap((p) => ({ ...p, [item.id]: (p[item.id] ?? 0) + 1 }));
                         if (!item.isLiveItem) toggleMemoryFavourite(item.id);
                       }}
@@ -566,6 +576,19 @@ export default function ClipsFeedScreen() {
                         tintColor={item.isFavourite ? colors.marigoldGlow : "#FFF8F0"}
                       />
                     </GlassPill>
+
+                    {item.canDelete ? (
+                      <GlassPill
+                        accessibilityLabel="Delete clip"
+                        onPress={() => {
+                          impact();
+                          setConfirmDeleteClipId(item.id);
+                        }}
+                        className="h-12 w-12 px-0 py-0"
+                      >
+                        <SymbolView {...symbolProps("trash")} size={17} tintColor="#FFF8F0" />
+                      </GlassPill>
+                    ) : null}
                   </View>
                 </View>
 
@@ -667,6 +690,63 @@ export default function ClipsFeedScreen() {
                 />
               </View>
             </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+      {/* Delete Clip Confirmation Modal (deletes Convex clip + R2 object cleanly) */}
+      <Modal
+        visible={Boolean(confirmDeleteClipId)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setConfirmDeleteClipId(null)}
+      >
+        <Pressable
+          className="flex-1 items-center justify-center bg-black/60 px-6"
+          onPress={() => setConfirmDeleteClipId(null)}
+        >
+          <Pressable onPress={(e) => e.stopPropagation()} className="w-full max-w-[360px]">
+            <GlassSheet hero variant="elevated" className="gap-4 p-5">
+              <Text className="font-display text-[22px] text-foreground">Delete this video?</Text>
+              <Text className="text-[14px] leading-5 text-muted-foreground">
+                This permanently removes the clip from Clips, Diary, and your Cloudflare R2 storage.
+              </Text>
+              <View className="flex-row gap-2.5">
+                <GlassPill
+                  onPress={() => setConfirmDeleteClipId(null)}
+                  className="flex-1 min-h-[44px]"
+                >
+                  <Text className="text-[14px] font-medium text-foreground">Keep</Text>
+                </GlassPill>
+                <GlassPill
+                  accent
+                  accessibilityLabel="Confirm delete clip"
+                  onPress={async () => {
+                    if (!confirmDeleteClipId || !live.spaceId || deletingClip) return;
+                    setDeletingClip(true);
+                    try {
+                      await deleteClipLive({
+                        spaceId: live.spaceId,
+                        clipId: confirmDeleteClipId as Id<"clips">,
+                      });
+                      setConfirmDeleteClipId(null);
+                      setSharedToast("Deleted clip & freed R2 storage ✓");
+                      setTimeout(() => setSharedToast(null), 2400);
+                    } catch {
+                      setSharedToast("Could not delete clip — try again.");
+                      setTimeout(() => setSharedToast(null), 2400);
+                    } finally {
+                      setDeletingClip(false);
+                    }
+                  }}
+                  className="flex-1 min-h-[44px]"
+                  style={{ borderColor: colors.destructive }}
+                >
+                  <Text className="text-[14px] font-semibold text-destructive">
+                    {deletingClip ? "Deleting..." : "Delete"}
+                  </Text>
+                </GlassPill>
+              </View>
+            </GlassSheet>
           </Pressable>
         </Pressable>
       </Modal>

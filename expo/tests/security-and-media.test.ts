@@ -1673,4 +1673,159 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     const call2Doc = await manthan.query(api.calls.getCall, { spaceId, callId: call2 });
     expect(call2Doc?.iceCandidates?.length).toBe(2);
   });
+
+  it("23. Enforces author-only deletion on Memories, Clips, and Diary while freeing unreferenced R2 keys", async () => {
+    const t = createTestBackend();
+    const manthan = await signUpUser(t, "del-m@us.app");
+    const saee = await signUpUser(t, "del-s@us.app");
+    const outsider = await signUpUser(t, "del-o@us.app");
+
+    const { spaceId } = await manthan.mutation(api.spaces.createSpace, { displayName: "Manthan" });
+    const { rawCode } = await manthan.mutation(api.spaces.createInvitation, { spaceId });
+    await saee.mutation(api.spaces.acceptInvitation, { inviteCode: rawCode, displayName: "Saee" });
+
+    // 1. Photo Memory delete (author-only + frees R2 keys)
+    const memKey = `spaces/${spaceId}/photo/mem-delete-1.webp`;
+    const memThumbKey = `spaces/${spaceId}/thumb/mem-delete-1-t.webp`;
+    const { id: memId } = await manthan.mutation(api.memories.addMemory, {
+      spaceId,
+      kind: "photo",
+      title: "Evening chai",
+      caption: "First test photo",
+      r2Key: memKey,
+      thumbR2Key: memThumbKey,
+      mimeType: "image/webp",
+      bytes: 120_000,
+    });
+
+    await expect(
+      saee.mutation(api.memories.deleteMemory, { spaceId, memoryId: memId }),
+    ).rejects.toThrow(/Forbidden/i);
+    await expect(
+      outsider.mutation(api.memories.deleteMemory, { spaceId, memoryId: memId }),
+    ).rejects.toThrow(/Forbidden/i);
+
+    const beforeMemClean = await t.query(internal.media.filterUnreferencedSpaceKeys, {
+      spaceId,
+      candidateKeys: [memKey, memThumbKey],
+    });
+    expect(beforeMemClean).toEqual([]);
+
+    const delMemRes = await manthan.mutation(api.memories.deleteMemory, { spaceId, memoryId: memId });
+    expect(delMemRes.deleted).toBe(true);
+
+    const afterMemClean = await t.query(internal.media.filterUnreferencedSpaceKeys, {
+      spaceId,
+      candidateKeys: [memKey, memThumbKey],
+    });
+    expect(afterMemClean).toEqual([memKey, memThumbKey]);
+
+    // 2. Clip delete removes clip + linked memories/diary copies + frees R2 video & poster keys
+    const clipKey = `spaces/${spaceId}/clip/clip-delete-1.mp4`;
+    const posterKey = `spaces/${spaceId}/thumb/clip-delete-1-p.jpg`;
+    const { id: clipId } = await manthan.mutation(api.memories.addClip, {
+      spaceId,
+      r2Key: clipKey,
+      posterR2Key: posterKey,
+      mimeType: "video/mp4",
+      bytes: 1_400_000,
+      durationSec: 6,
+      width: 720,
+      height: 1280,
+      caption: "Sunset reel",
+    });
+    const { id: linkedMemClipId } = await manthan.mutation(api.memories.addMemory, {
+      spaceId,
+      kind: "clip",
+      title: "Sunset reel",
+      caption: "Sunset reel",
+      r2Key: clipKey,
+      thumbR2Key: posterKey,
+      mimeType: "video/mp4",
+      bytes: 1_400_000,
+    });
+    const { id: linkedDiaryClipId } = await manthan.mutation(api.diary.addDiaryEntry, {
+      spaceId,
+      kind: "clip",
+      title: "Sunset reel",
+      caption: "Sunset reel",
+      r2Key: clipKey,
+      thumbR2Key: posterKey,
+    });
+
+    await expect(
+      saee.mutation(api.memories.deleteClip, { spaceId, clipId }),
+    ).rejects.toThrow(/Forbidden/i);
+    await expect(
+      saee.mutation(api.diary.deleteDiaryEntry, { spaceId, entryId: clipId }),
+    ).rejects.toThrow(/Forbidden/i);
+
+    const delClipRes = await manthan.mutation(api.memories.deleteClip, { spaceId, clipId });
+    expect(delClipRes.deleted).toBe(true);
+
+    const clipsRemaining = await saee.query(api.memories.listClips, {
+      spaceId,
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    expect(clipsRemaining.page.some((c) => c._id === clipId)).toBe(false);
+
+    const diaryAfterClipDel = await saee.query(api.diary.listUnifiedDiary, { spaceId });
+    expect(
+      diaryAfterClipDel.some(
+        (d) => d.rawId === clipId || d.rawId === linkedMemClipId || d.rawId === linkedDiaryClipId,
+      ),
+    ).toBe(false);
+
+    const afterClipClean = await t.query(internal.media.filterUnreferencedSpaceKeys, {
+      spaceId,
+      candidateKeys: [clipKey, posterKey],
+    });
+    expect(afterClipClean).toEqual([clipKey, posterKey]);
+
+    // 3. Deleting a clip via Diary also deletes its clip record + frees R2 keys
+    const clip2Key = `spaces/${spaceId}/clip/clip-delete-2.mp4`;
+    const poster2Key = `spaces/${spaceId}/thumb/clip-delete-2-p.jpg`;
+    const { id: clip2Id } = await saee.mutation(api.memories.addClip, {
+      spaceId,
+      r2Key: clip2Key,
+      posterR2Key: poster2Key,
+      mimeType: "video/mp4",
+      bytes: 900_000,
+      durationSec: 4,
+      width: 720,
+      height: 1280,
+      caption: "From Diary",
+    });
+    const heartClip = await manthan.mutation(api.diary.toggleDiaryHeart, {
+      spaceId,
+      entryId: clip2Id,
+      sourceTable: "clips",
+    });
+    expect(heartClip.loved).toBe(true);
+    await expect(
+      manthan.mutation(api.diary.updateDiaryEntry, {
+        spaceId,
+        entryId: clip2Id,
+        sourceTable: "clips",
+        caption: "Not my clip",
+      }),
+    ).rejects.toThrow(/Forbidden/i);
+    const editClipOk = await saee.mutation(api.diary.updateDiaryEntry, {
+      spaceId,
+      entryId: clip2Id,
+      sourceTable: "clips",
+      caption: "Updated from Diary",
+    });
+    expect(editClipOk.updated).toBe(true);
+    const delViaDiary = await saee.mutation(api.diary.deleteDiaryEntry, {
+      spaceId,
+      entryId: clip2Id,
+    });
+    expect(delViaDiary.deleted).toBe(true);
+    const afterClip2Clean = await t.query(internal.media.filterUnreferencedSpaceKeys, {
+      spaceId,
+      candidateKeys: [clip2Key, poster2Key],
+    });
+    expect(afterClip2Clean).toEqual([clip2Key, poster2Key]);
+  });
 });

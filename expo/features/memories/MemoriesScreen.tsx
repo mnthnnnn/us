@@ -36,8 +36,9 @@ import {
   WarmReactionBar,
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
-import { impact, success, tick } from "@/lib/haptics";
+import { heartBurstHaptic, impact, success, tick } from "@/lib/haptics";
 import { useEntrance } from "@/lib/motion";
+import { playSoundCue } from "@/lib/sound";
 import { symbolProps } from "@/lib/symbols";
 import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
@@ -114,7 +115,10 @@ export function MemoriesScreen() {
   const toggleFavLive = useMutation(api.memories.toggleMemoryFavourite);
   const reactLive = useMutation(api.memories.toggleMemoryReaction);
   const addNoteLive = useMutation(api.memories.addMemoryNote);
+  const deleteMemoryLive = useMutation(api.memories.deleteMemory);
   const markTabViewed = useMutation(api.us.markTabViewed);
+  const [confirmDeleteMemId, setConfirmDeleteMemId] = useState<string | null>(null);
+  const [deletingMem, setDeletingMem] = useState(false);
 
   useEffect(() => {
     if (!isLive || !live.spaceId) return;
@@ -520,6 +524,8 @@ export function MemoriesScreen() {
                               label={item.isFavourite ? "Favourited" : "Favourite"}
                               icon={item.isFavourite ? "heart.fill" : "heart"}
                               onPress={() => {
+                                heartBurstHaptic();
+                                playSoundCue("petal");
                                 if (!live.spaceId) return;
                                 void toggleFavLive({
                                   spaceId: live.spaceId,
@@ -527,6 +533,37 @@ export function MemoriesScreen() {
                                 }).catch(() => {});
                               }}
                             />
+                            {item.authorId === live.userId ? (
+                              confirmDeleteMemId === item._id ? (
+                                <QuietAction
+                                  label={deletingMem ? "Deleting..." : "Confirm delete"}
+                                  icon="trash"
+                                  onPress={() => {
+                                    if (!live.spaceId || deletingMem) return;
+                                    setDeletingMem(true);
+                                    void deleteMemoryLive({
+                                      spaceId: live.spaceId,
+                                      memoryId: item._id,
+                                    })
+                                      .then(() => {
+                                        success();
+                                        setConfirmDeleteMemId(null);
+                                      })
+                                      .catch(() => {})
+                                      .finally(() => setDeletingMem(false));
+                                  }}
+                                />
+                              ) : (
+                                <QuietAction
+                                  label="Delete"
+                                  icon="trash"
+                                  onPress={() => {
+                                    impact();
+                                    setConfirmDeleteMemId(item._id);
+                                  }}
+                                />
+                              )
+                            ) : null}
                             <QuietAction
                               label="Send to Chat"
                               icon="paperplane"
