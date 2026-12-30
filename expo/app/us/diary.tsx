@@ -1085,7 +1085,7 @@ export default function OurDiaryScreen() {
                   <View className="gap-5">
                     {items.map((item, idx) => {
                       const pIndex = photoItems.findIndex((p) => p.id === item.id);
-                      const hasPhoto = Boolean(item.imgUrl || item.previewKey);
+                      const hasPhoto = Boolean(item.imgUrl || item.previewKey || item.r2Key || item.thumbR2Key);
                       return (
                         <View
                           key={item.id}
@@ -1110,7 +1110,7 @@ export default function OurDiaryScreen() {
                             >
                               <DuskPhotoFrame
                                 source={item.imgUrl ? { uri: item.imgUrl } : null}
-                                previewKey={item.previewKey ?? "memory"}
+                                previewKey={item.previewKey}
                                 previewIndex={idx}
                                 style={{ height: 196, borderRadius: 16 }}
                               />

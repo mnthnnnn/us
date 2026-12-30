@@ -144,15 +144,8 @@ export function IncomingAlertBannerHost() {
         exiting={FadeOutUp.duration(180)}
         style={{ width: "100%", maxWidth: 440 }}
       >
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            tick();
-            const target = alert.route;
-            clearTopAlert();
-            router.push(target as never);
-          }}
-          className="flex-row items-center gap-3 overflow-hidden rounded-[24px] px-4 py-3 active:scale-[0.98]"
+        <View
+          className="flex-row items-center gap-2 overflow-hidden rounded-[24px] px-4 py-3"
           style={{
             backgroundColor: dark ? "rgba(38, 15, 50, 0.94)" : "rgba(255, 250, 245, 0.95)",
             borderWidth: 1,
@@ -170,52 +163,60 @@ export function IncomingAlertBannerHost() {
               : null),
           }}
         >
-          <View
-            className="h-10 w-10 items-center justify-center rounded-full"
-            style={{
-              backgroundColor: dark ? "rgba(232, 106, 146, 0.22)" : "rgba(255, 217, 226, 0.65)",
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              tick();
+              const target = alert.route;
+              clearTopAlert();
+              router.push(target as never);
             }}
+            className="flex-1 flex-row items-center gap-3 active:opacity-80"
           >
-            {alert.kind === "call" ? (
-              <SymbolView {...symbolProps("phone.fill")} size={18} tintColor={colors.rose} />
-            ) : alert.kind === "message" ? (
-              <SymbolView {...symbolProps("bubble.fill")} size={17} tintColor={colors.rose} />
-            ) : (
-              <PairMark size={26} />
-            )}
-          </View>
+            <View
+              className="h-10 w-10 items-center justify-center rounded-full"
+              style={{
+                backgroundColor: dark ? "rgba(232, 106, 146, 0.22)" : "rgba(255, 217, 226, 0.65)",
+              }}
+            >
+              {alert.kind === "call" ? (
+                <SymbolView {...symbolProps("phone.fill")} size={18} tintColor={colors.rose} />
+              ) : alert.kind === "message" ? (
+                <SymbolView {...symbolProps("bubble.fill")} size={17} tintColor={colors.rose} />
+              ) : (
+                <PairMark size={26} />
+              )}
+            </View>
 
-          <View className="flex-1 pr-1">
-            <Text className="text-[12.5px] font-semibold text-rose" numberOfLines={1}>
-              {alert.title}
-            </Text>
-            <Text className="text-[14px] font-medium text-foreground" numberOfLines={2}>
-              {alert.body}
-            </Text>
-          </View>
+            <View className="flex-1 pr-1">
+              <Text className="text-[12.5px] font-semibold text-rose" numberOfLines={1}>
+                {alert.title}
+              </Text>
+              <Text className="text-[14px] font-medium text-foreground" numberOfLines={2}>
+                {alert.body}
+              </Text>
+            </View>
 
-          <View className="overflow-hidden rounded-full px-3 py-1.5">
-            <LinearGradient
-              colors={[...gradients.rosePeach]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-            <Text className="text-[12px] font-semibold text-white">Open</Text>
-          </View>
+            <View className="overflow-hidden rounded-full px-3 py-1.5">
+              <LinearGradient
+                colors={[...gradients.rosePeach]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <Text className="text-[12px] font-semibold text-white">Open</Text>
+            </View>
+          </Pressable>
 
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Dismiss notification"
-            onPress={(e) => {
-              e.stopPropagation();
-              clearTopAlert();
-            }}
+            onPress={clearTopAlert}
             className="h-7 w-7 items-center justify-center rounded-full bg-black/5 dark:bg-white/10"
           >
             <SymbolView {...symbolProps("xmark")} size={11} tintColor={colors.mutedForeground} />
           </Pressable>
-        </Pressable>
+        </View>
       </Animated.View>
     </View>
   );

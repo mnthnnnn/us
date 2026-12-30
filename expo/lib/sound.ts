@@ -43,7 +43,10 @@ type WebAudioWindow = {
   webkitAudioContext?: WebAudioWindow["AudioContext"];
   addEventListener?: (type: string, cb: () => void, opts?: unknown) => void;
   removeEventListener?: (type: string, cb: () => void) => void;
-  navigator?: { vibrate?: (pattern: number | number[]) => boolean };
+  navigator?: {
+    vibrate?: (pattern: number | number[]) => boolean;
+    userActivation?: { hasBeenActive?: boolean };
+  };
   document?: { title: string; hidden?: boolean };
 };
 
@@ -272,7 +275,9 @@ export function startGentleRingtone(
     }
     if (kind === "incoming") {
       try {
-        g.navigator?.vibrate?.([220, 120, 220]);
+        if (!g.navigator?.userActivation || g.navigator.userActivation.hasBeenActive) {
+          g.navigator?.vibrate?.([220, 120, 220]);
+        }
       } catch {}
       if (g.document) {
         titleFlip = !titleFlip;

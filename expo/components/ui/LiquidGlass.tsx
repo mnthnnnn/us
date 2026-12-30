@@ -957,8 +957,8 @@ export function DuskPhotoFrame({
 }) {
   const dark = useAppColorScheme() === "dark";
   const preview = usePreviewPhotoUri(previewKey ?? "memory", previewIndex);
-  const resolvedSource = source ?? (preview.uri ? { uri: preview.uri } : null);
-  const resolvedBlur = blurDataUrl ?? preview.blurDataUrl;
+  const resolvedSource = source ?? (previewKey && preview.uri ? { uri: preview.uri } : null);
+  const resolvedBlur = blurDataUrl ?? (previewKey && !source ? preview.blurDataUrl : undefined);
   const preset = PHOTO_FILTER_PRESETS.find((f) => f.key === filter) ?? PHOTO_FILTER_PRESETS[0];
 
   return (
@@ -967,8 +967,9 @@ export function DuskPhotoFrame({
         <Image
           source={resolvedSource}
           placeholder={resolvedBlur ? { uri: resolvedBlur } : undefined}
+          placeholderContentFit="cover"
           contentFit="cover"
-          transition={260}
+          transition={220}
           style={StyleSheet.absoluteFill}
         />
       ) : (

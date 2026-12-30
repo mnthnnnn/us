@@ -15,7 +15,15 @@ export function getHapticsEnabled(): boolean {
 
 function pulseWebVibration(pattern: number | number[]) {
   if (Platform.OS !== "web" || !getHapticsEnabled()) return;
-  const nav = (globalThis as unknown as { navigator?: { vibrate?: (p: number | number[]) => void } }).navigator;
+  const nav = (
+    globalThis as unknown as {
+      navigator?: {
+        vibrate?: (p: number | number[]) => void;
+        userActivation?: { hasBeenActive?: boolean };
+      };
+    }
+  ).navigator;
+  if (nav?.userActivation && !nav.userActivation.hasBeenActive) return;
   try {
     nav?.vibrate?.(pattern);
   } catch {}
