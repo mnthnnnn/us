@@ -221,6 +221,18 @@ export const startCall = mutation({
     if (!partnerId) throw new Error("Your partner has not joined this space yet.");
 
     const now = Date.now();
+    // End any dangling ringing calls in this space before placing a fresh call so partner never sees stale rings.
+    const recentCalls = await ctx.db
+      .query("calls")
+      .withIndex("by_space_started", (q) => q.eq("spaceId", args.spaceId))
+      .order("desc")
+      .take(5);
+    await Promise.all(
+      recentCalls
+        .filter((c) => c.status === "ringing")
+        .map((c) => ctx.db.patch(c._id, { status: "missed", endedAt: now })),
+    );
+
     const callId = await ctx.db.insert("calls", {
       spaceId: args.spaceId,
       callerId: userId,
@@ -239,6 +251,7 @@ export const startCall = mutation({
       genericBody: "Incoming call in Us.",
       targetRoute: `/calls/incoming?mode=${args.kind}&callId=${callId}`,
       isCall: true,
+      callId,
     });
 
     return { callId };
@@ -252,25 +265,43 @@ export const sendSignal = mutation({
     offerSdp: v.optional(v.string()),
     answerSdp: v.optional(v.string()),
     iceCandidate: v.optional(v.string()),
+    iceCandidatesBatch: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     const { userId } = await requireMember(ctx, args.spaceId);
     const call = await ctx.db.get(args.callId);
     if (!call || call.spaceId !== args.spaceId) throw new Error("Call not found.");
+    if (["ended", "missed", "declined", "failed"].includes(call.status)) {
+      return { ok: false, ended: true };
+    }
 
-    const nextCandidates = args.iceCandidate
-      ? [
-          ...(call.iceCandidates ?? []).slice(-60),
-          { fromUserId: userId, candidate: args.iceCandidate, createdAt: Date.now() },
-        ]
-      : call.iceCandidates;
+    const incomingCands = [
+      ...(args.iceCandidate ? [args.iceCandidate] : []),
+      ...(args.iceCandidatesBatch ?? []),
+    ];
+    const now = Date.now();
+    const nextCandidates =
+      incomingCands.length > 0
+        ? [
+            ...(call.iceCandidates ?? []),
+            ...incomingCands.map((candidate) => ({
+              fromUserId: userId,
+              candidate,
+              createdAt: now,
+            })),
+          ].slice(-70)
+        : call.iceCandidates;
 
     await ctx.db.patch(call._id, {
       ...(args.offerSdp ? { offerSdp: args.offerSdp } : {}),
-      ...(args.answerSdp ? { answerSdp: args.answerSdp, status: "connecting" as const } : {}),
+      ...(args.answerSdp && call.status === "ringing"
+        ? { answerSdp: args.answerSdp, status: "connecting" as const }
+        : args.answerSdp
+          ? { answerSdp: args.answerSdp }
+          : {}),
       iceCandidates: nextCandidates,
     });
-    return { ok: true };
+    return { ok: true, ended: false };
   },
 });
 
@@ -294,6 +325,11 @@ export const updateCallState = mutation({
     if (!call || call.spaceId !== args.spaceId) throw new Error("Call not found.");
 
     const wasTerminal = ["ended", "missed", "declined", "failed"].includes(call.status);
+    // Never allow a late Accept/Connecting update to revive a call that the caller already cut/cancelled.
+    if (wasTerminal) {
+      return { updated: false, alreadyEnded: true, status: call.status };
+    }
+
     const isTerminal = ["ended", "missed", "declined", "failed"].includes(args.status);
     const now = Date.now();
     const durationSec = args.durationSec ?? 0;
@@ -302,6 +338,28 @@ export const updateCallState = mutation({
       status: args.status,
       ...(isTerminal ? { endedAt: now, durationSec } : {}),
     });
+
+    if (isTerminal) {
+      // Clear pending incoming-call notifications on both members once a call ends or is cut.
+      const [callerNotifs, calleeNotifs] = await Promise.all([
+        ctx.db
+          .query("notifications")
+          .withIndex("by_recipient_created", (q) => q.eq("recipientId", call.callerId))
+          .order("desc")
+          .take(20),
+        ctx.db
+          .query("notifications")
+          .withIndex("by_recipient_created", (q) => q.eq("recipientId", call.calleeId))
+          .order("desc")
+          .take(20),
+      ]);
+      const staleCallNotifs = [...callerNotifs, ...calleeNotifs].filter(
+        (n) => n.spaceId === args.spaceId && n.category === "call" && !n.readAt,
+      );
+      if (staleCallNotifs.length > 0) {
+        await Promise.all(staleCallNotifs.map((n) => ctx.db.delete(n._id)));
+      }
+    }
 
     if (isTerminal && !wasTerminal) {
       const kindLabel = call.kind === "video" ? "Video call" : "Audio call";
@@ -326,6 +384,6 @@ export const updateCallState = mutation({
       });
     }
 
-    return { updated: true };
+    return { updated: true, alreadyEnded: false, status: args.status };
   },
 });

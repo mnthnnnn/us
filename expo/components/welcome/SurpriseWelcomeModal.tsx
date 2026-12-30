@@ -1,6 +1,6 @@
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -35,12 +35,13 @@ export function SurpriseWelcomeModal({
   onDismiss: (payload: WelcomeSurprisePayload) => void;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const colors = useThemeColors();
   const dark = useAppColorScheme() === "dark";
   const insets = useSafeAreaInsets();
   const [sealCracked, setSealCracked] = useState(false);
 
-  if (!payload) return null;
+  if (!payload || pathname.startsWith("/calls/")) return null;
 
   const handleClose = (route?: string) => {
     tick();

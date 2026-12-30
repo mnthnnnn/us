@@ -1,16 +1,18 @@
 import { BlurView } from "expo-blur";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { clearTopAlert } from "@/components/ui/IncomingAlertBanner";
 import { DuskPhotoFrame, GlassAvatarRing } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { usePreviewPhotoUri } from "@/features/local-preview-media";
 import { TwoCirclesMerge } from "@/features/motion-primitives";
+import { getOrPrefetchIceServers } from "@/lib/calls/iceCache";
 import { startGentleRingChime } from "@/lib/calls/webrtcEngine";
 import { useDemo } from "@/lib/demo-store";
 import { impact, success } from "@/lib/haptics";
@@ -30,7 +32,10 @@ export default function IncomingCallScreen() {
   const isLive = live.isLive;
   const { state, logCallOutcome } = useDemo();
 
+  const getIceServers = useAction(api.calls.getIceServers);
   const updateCallState = useMutation(api.calls.updateCallState);
+  const [joining, setJoining] = useState(false);
+
   const activeCallFallback = useQuery(
     api.calls.getActiveCall,
     isLive && live.spaceId && !callId ? { spaceId: live.spaceId } : "skip",
@@ -49,19 +54,35 @@ export default function IncomingCallScreen() {
   const callPartnerAvatar = partnerAvatarSrc ?? (avatarPreview.uri ? { uri: avatarPreview.uri } : null);
 
   useEffect(() => {
+    clearTopAlert();
     const stopChime = startGentleRingChime("incoming", partnerName);
     return stopChime;
   }, [partnerName]);
 
   useEffect(() => {
-    if (!isLive || !liveCall) return;
-    if (["missed", "declined", "ended", "failed"].includes(liveCall.status)) {
+    if (!isLive || !live.spaceId) return;
+    // Pre-fetch ICE servers while ringing so Accept connects immediately with 0ms setup delay.
+    void getOrPrefetchIceServers(live.spaceId, getIceServers).catch(() => {});
+  }, [getIceServers, isLive, live.spaceId]);
+
+  useEffect(() => {
+    if (!isLive) return;
+    if (liveCall && ["missed", "declined", "ended", "failed"].includes(liveCall.status)) {
+      clearTopAlert();
       router.replace(`/calls/ended?mode=${resolvedMode}&reason=${liveCall.status}`);
+      return;
     }
-  }, [isLive, liveCall, resolvedMode, router]);
+    if (!callId && activeCallFallback === null) {
+      const t = setTimeout(() => {
+        router.replace(`/calls/ended?mode=${resolvedMode}&reason=missed`);
+      }, 650);
+      return () => clearTimeout(t);
+    }
+  }, [activeCallFallback, callId, isLive, liveCall, resolvedMode, router]);
 
   const handleDecline = async () => {
     impact();
+    clearTopAlert();
     if (isLive && live.spaceId && targetCallId) {
       await updateCallState({
         spaceId: live.spaceId,
@@ -76,13 +97,24 @@ export default function IncomingCallScreen() {
   };
 
   const handleAccept = async () => {
+    if (joining) return;
+    setJoining(true);
     success();
+    clearTopAlert();
     if (isLive && live.spaceId && targetCallId) {
-      await updateCallState({
-        spaceId: live.spaceId,
-        callId: targetCallId,
-        status: "connecting",
-      }).catch(() => {});
+      try {
+        const res = await updateCallState({
+          spaceId: live.spaceId,
+          callId: targetCallId,
+          status: "connecting",
+        });
+        if (res && !res.updated && res.alreadyEnded) {
+          router.replace(`/calls/ended?mode=${resolvedMode}&reason=${res.status}`);
+          return;
+        }
+      } catch {
+        // Fallback: check liveCall status safely
+      }
       router.replace(`/calls/active?mode=${resolvedMode}&callId=${targetCallId}&role=callee`);
       return;
     }

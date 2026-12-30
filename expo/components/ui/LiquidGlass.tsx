@@ -179,15 +179,8 @@ export function DuskBackdrop({
   const twinkle = useSharedValue(0.65);
 
   useEffect(() => {
-    if (reduce) return;
-    breath.value = withRepeat(
-      withSequence(
-        withTiming(1.06, { duration: 6000, easing: Easing.inOut(Easing.ease) }),
-        withTiming(1, { duration: 6000, easing: Easing.inOut(Easing.ease) }),
-      ),
-      -1,
-      true,
-    );
+    // Only animate gentle night stars when animated + night phase; keep daytime aurora static for 60fps mobile scroll.
+    if (reduce || skyPhase !== "night") return;
     twinkle.value = withRepeat(
       withSequence(
         withTiming(1, { duration: 2400, easing: Easing.inOut(Easing.ease) }),
@@ -196,7 +189,7 @@ export function DuskBackdrop({
       -1,
       true,
     );
-  }, [breath, reduce, twinkle]);
+  }, [reduce, skyPhase, twinkle]);
 
   const ambientDrift = useAnimatedStyle(() => ({
     transform: [{ scale: breath.value }],
@@ -470,20 +463,6 @@ export function DuskBackdrop({
           <Rect x="0" y="0" width="200" height="200" fill="url(#blushMidGlow)" />
         </Svg>
       </View>
-
-      {Platform.OS === "web" ? (
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              opacity: dark ? 0.024 : 0.015,
-              backgroundImage:
-                "radial-gradient(rgba(61,30,58,0.4) 0.5px, transparent 0.5px)",
-              backgroundSize: "3px 3px",
-            } as unknown as ViewStyle,
-          ]}
-        />
-      ) : null}
     </View>
   );
 }
@@ -508,22 +487,24 @@ export function GlassSheet({
   const dark = useAppColorScheme() === "dark";
   const r = hero ? radius.hero : radius.card;
 
+  const useBackdropBlur = hero || variant === "elevated";
+
   const surfaceBg =
     variant === "elevated"
       ? dark
-        ? "rgba(52, 23, 66, 0.72)"
-        : "rgba(255, 255, 255, 0.68)"
+        ? "rgba(52, 23, 66, 0.80)"
+        : "rgba(255, 255, 255, 0.78)"
       : variant === "subtle"
         ? dark
-          ? "rgba(255, 255, 255, 0.065)"
-          : "rgba(255, 255, 255, 0.44)"
+          ? "rgba(255, 255, 255, 0.08)"
+          : "rgba(255, 255, 255, 0.62)"
         : variant === "accent"
           ? dark
-            ? "rgba(58, 22, 68, 0.68)"
-            : "rgba(255, 255, 255, 0.56)"
+            ? "rgba(58, 22, 68, 0.84)"
+            : "rgba(255, 255, 255, 0.76)"
           : dark
-            ? "rgba(44, 19, 56, 0.60)"
-            : "rgba(255, 255, 255, 0.54)";
+            ? "rgba(44, 19, 56, 0.82)"
+            : "rgba(255, 255, 255, 0.78)";
 
   const borderColor =
     variant === "accent"
@@ -556,8 +537,12 @@ export function GlassSheet({
           elevation: 5,
           ...(Platform.OS === "web"
             ? ({
-                backdropFilter: "blur(26px) saturate(175%)",
-                WebkitBackdropFilter: "blur(26px) saturate(175%)",
+                ...(useBackdropBlur
+                  ? {
+                      backdropFilter: "blur(18px) saturate(160%)",
+                      WebkitBackdropFilter: "blur(18px) saturate(160%)",
+                    }
+                  : null),
                 boxShadow: dark
                   ? "0 16px 38px rgba(9, 3, 14, 0.52), 0 4px 12px rgba(0, 0, 0, 0.25), inset 0 1.5px 0 rgba(255, 224, 236, 0.26), inset 0 -1px 0 rgba(232, 106, 146, 0.12)"
                   : "0 14px 32px rgba(176, 98, 124, 0.14), 0 3px 8px rgba(61, 30, 58, 0.04), inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(232, 106, 146, 0.08)",
@@ -567,7 +552,7 @@ export function GlassSheet({
         style,
       ]}
     >
-      {Platform.OS !== "web" ? (
+      {Platform.OS !== "web" && useBackdropBlur ? (
         <BlurView
           intensity={intensity}
           tint={dark ? "dark" : "light"}

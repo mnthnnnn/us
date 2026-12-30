@@ -1,5 +1,5 @@
 import { BlurView } from "expo-blur";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
@@ -12,6 +12,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { usePreviewPhotoUri } from "@/features/local-preview-media";
 import { TwoCirclesMerge } from "@/features/motion-primitives";
 import { QuietAction } from "@/features/shared";
+import { getOrPrefetchIceServers } from "@/lib/calls/iceCache";
 import { startGentleRingChime } from "@/lib/calls/webrtcEngine";
 import { useDemo } from "@/lib/demo-store";
 import { impact, tick } from "@/lib/haptics";
@@ -26,12 +27,16 @@ export default function OutgoingCallScreen() {
   const isLive = live.isLive;
   const { state, logCallOutcome } = useDemo();
 
+  const getIceServers = useAction(api.calls.getIceServers);
   const startCall = useMutation(api.calls.startCall);
   const updateCallState = useMutation(api.calls.updateCallState);
 
   const [callId, setCallId] = useState<Id<"calls"> | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const startedRef = useRef(false);
+  const callIdRef = useRef<Id<"calls"> | null>(null);
+  const cancelledRef = useRef(false);
+  const acceptedRef = useRef(false);
 
   const liveCall = useQuery(
     api.calls.getCall,
@@ -50,19 +55,65 @@ export default function OutgoingCallScreen() {
   }, []);
 
   useEffect(() => {
+    if (!isLive || !live.spaceId) return;
+    // Warm up STUN/TURN credentials while ringing so active call connects immediately.
+    void getOrPrefetchIceServers(live.spaceId, getIceServers).catch(() => {});
+  }, [getIceServers, isLive, live.spaceId]);
+
+  useEffect(() => {
     if (!isLive || !live.spaceId || startedRef.current) return;
     startedRef.current = true;
+    const spaceId = live.spaceId;
     const callKind = mode === "video" ? "video" : "audio";
-    startCall({ spaceId: live.spaceId, kind: callKind })
-      .then((res) => setCallId(res.callId))
+    startCall({ spaceId, kind: callKind })
+      .then((res) => {
+        callIdRef.current = res.callId;
+        if (cancelledRef.current) {
+          void updateCallState({ spaceId, callId: res.callId, status: "missed" }).catch(() => {});
+          return;
+        }
+        setCallId(res.callId);
+      })
       .catch((e) => setErrorMsg(e instanceof Error ? e.message : "Could not place call."));
-  }, [isLive, live.spaceId, mode, startCall]);
+  }, [isLive, live.spaceId, mode, startCall, updateCallState]);
+
+  const isLiveRef = useRef(isLive);
+  const spaceIdRef = useRef(live.spaceId);
+  const updateCallStateRef = useRef(updateCallState);
+  isLiveRef.current = isLive;
+  spaceIdRef.current = live.spaceId;
+  updateCallStateRef.current = updateCallState;
+
+  useEffect(() => {
+    return () => {
+      // Only cancel when the screen truly unmounts before Accept (refs ensure dep updates never trigger early cancel).
+      if (!acceptedRef.current && !cancelledRef.current) {
+        cancelledRef.current = true;
+        if (isLiveRef.current && spaceIdRef.current && callIdRef.current) {
+          void updateCallStateRef
+            .current({
+              spaceId: spaceIdRef.current,
+              callId: callIdRef.current,
+              status: "missed",
+            })
+            .catch(() => {});
+        }
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isLive || !liveCall) return;
     if (liveCall.status === "connecting" || liveCall.status === "connected") {
+      acceptedRef.current = true;
       router.replace(`/calls/active?mode=${mode}&callId=${liveCall._id}&role=caller`);
-    } else if (liveCall.status === "declined" || liveCall.status === "missed" || liveCall.status === "failed") {
+    } else if (
+      liveCall.status === "declined" ||
+      liveCall.status === "missed" ||
+      liveCall.status === "ended" ||
+      liveCall.status === "failed"
+    ) {
+      cancelledRef.current = true;
       router.replace(`/calls/ended?mode=${mode}&reason=${liveCall.status}`);
     }
   }, [isLive, liveCall, mode, router]);
@@ -70,6 +121,7 @@ export default function OutgoingCallScreen() {
   useEffect(() => {
     if (!isLive || !live.spaceId || !callId || liveCall?.status !== "ringing") return;
     const timeout = setTimeout(() => {
+      cancelledRef.current = true;
       void updateCallState({ spaceId: live.spaceId!, callId, status: "missed" }).catch(() => {});
     }, 45_000);
     return () => clearTimeout(timeout);
@@ -77,12 +129,16 @@ export default function OutgoingCallScreen() {
 
   const handleCancel = async () => {
     impact();
-    if (isLive && live.spaceId && callId) {
-      await updateCallState({
-        spaceId: live.spaceId,
-        callId,
-        status: "missed",
-      }).catch(() => {});
+    cancelledRef.current = true;
+    const activeId = callIdRef.current ?? callId;
+    if (isLive && live.spaceId) {
+      if (activeId) {
+        await updateCallState({
+          spaceId: live.spaceId,
+          callId: activeId,
+          status: "missed",
+        }).catch(() => {});
+      }
       router.replace(`/calls/ended?mode=${mode}&reason=missed`);
       return;
     }

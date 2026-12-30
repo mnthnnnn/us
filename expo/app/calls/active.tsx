@@ -15,6 +15,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { usePreviewPhotoUri } from "@/features/local-preview-media";
 import { QuietAction } from "@/features/shared";
+import { getOrPrefetchIceServers } from "@/lib/calls/iceCache";
 import {
   createPeerSession,
   enableCameraOnPeer,
@@ -76,26 +77,47 @@ function WebAudioSink({
   onAudioEl: (el: { play?: () => Promise<void>; muted?: boolean; volume?: number } | null) => void;
   onBlockedChange: (blocked: boolean) => void;
 }) {
-  const attachRef = useCallback(
-    (node: unknown) => {
-      const el = node as {
-        srcObject?: unknown;
-        muted?: boolean;
-        volume?: number;
-        play?: () => Promise<void>;
-      } | null;
-      onAudioEl(el);
-      if (!el || !stream) return;
-      if (el.srcObject !== stream) el.srcObject = stream;
-      el.muted = false;
-      el.volume = speaker ? 1 : 0.72;
-      void el
-        .play?.()
-        .then(() => onBlockedChange(false))
-        .catch(() => onBlockedChange(true));
-    },
-    [onAudioEl, onBlockedChange, speaker, stream],
-  );
+  const elRef = useRef<{
+    srcObject?: unknown;
+    muted?: boolean;
+    volume?: number;
+    play?: () => Promise<void>;
+  } | null>(null);
+  const onAudioElRef = useRef(onAudioEl);
+  const onBlockedRef = useRef(onBlockedChange);
+  onAudioElRef.current = onAudioEl;
+  onBlockedRef.current = onBlockedChange;
+
+  const attachRef = useCallback((node: unknown) => {
+    const el = node as {
+      srcObject?: unknown;
+      muted?: boolean;
+      volume?: number;
+      play?: () => Promise<void>;
+    } | null;
+    elRef.current = el;
+    onAudioElRef.current(el);
+  }, []);
+
+  // Only bind srcObject & start playback when stream actually changes — never on the 1-second timer tick!
+  useEffect(() => {
+    const el = elRef.current;
+    if (!el || !stream) return;
+    if (el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
+    el.muted = false;
+    void el
+      .play?.()
+      .then(() => onBlockedRef.current(false))
+      .catch(() => onBlockedRef.current(true));
+  }, [stream]);
+
+  useEffect(() => {
+    if (elRef.current) {
+      elRef.current.volume = speaker ? 1 : 0.72;
+    }
+  }, [speaker]);
 
   if (Platform.OS !== "web" || !stream) return null;
   return createElement("audio", {
@@ -199,23 +221,37 @@ export default function ActiveCallScreen() {
 
     let cancelled = false;
     const typedCallId = callId as Id<"calls">;
+    const pendingOutgoingIce: string[] = [];
+    let iceFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const flushOutgoingIce = () => {
+      iceFlushTimer = null;
+      if (cancelled || pendingOutgoingIce.length === 0) return;
+      const batch = pendingOutgoingIce.splice(0, pendingOutgoingIce.length);
+      void sendSignal({
+        spaceId: live.spaceId!,
+        callId: typedCallId,
+        iceCandidatesBatch: batch,
+      }).catch(() => {});
+    };
+
+    const queueOutgoingIce = (candJson: string) => {
+      pendingOutgoingIce.push(candJson);
+      if (!iceFlushTimer) {
+        iceFlushTimer = setTimeout(flushOutgoingIce, 45);
+      }
+    };
 
     (async () => {
       try {
-        const ice = await getIceServers({ spaceId: live.spaceId! });
+        const ice = await getOrPrefetchIceServers(live.spaceId!, getIceServers);
         if (cancelled) return;
         setHasTurnRelay(ice.hasTurnRelay);
 
         const session = await createPeerSession({
           iceServers: ice.iceServers,
           mode: mode === "video" ? "video" : "audio",
-          onIceCandidate: (candJson) => {
-            void sendSignal({
-              spaceId: live.spaceId!,
-              callId: typedCallId,
-              iceCandidate: candJson,
-            }).catch(() => {});
-          },
+          onIceCandidate: queueOutgoingIce,
           onRemoteStream: (stream) => {
             if (!cancelled) setRemoteStream(stream);
           },
@@ -278,6 +314,7 @@ export default function ActiveCallScreen() {
 
     return () => {
       cancelled = true;
+      if (iceFlushTimer) clearTimeout(iceFlushTimer);
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
       pcRef.current?.close();
       pcRef.current = null;

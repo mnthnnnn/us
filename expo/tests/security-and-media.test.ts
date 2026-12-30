@@ -1619,4 +1619,58 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     });
     expect("mediaR2Keys" in sealedPartnerRead ? sealedPartnerRead.mediaR2Keys : []).toEqual([]);
   });
+
+  it("22. Prevents cut/cancelled calls from being accepted on the partner device and batches call ICE signals cleanly", async () => {
+    const t = createTestBackend();
+    const manthan = await signUpUser(t, "call-m@us.app");
+    const saee = await signUpUser(t, "call-s@us.app");
+
+    const { spaceId } = await manthan.mutation(api.spaces.createSpace, { displayName: "Manthan" });
+    const { rawCode } = await manthan.mutation(api.spaces.createInvitation, { spaceId });
+    await saee.mutation(api.spaces.acceptInvitation, { inviteCode: rawCode, displayName: "Saee" });
+
+    // Caller places call -> both see ringing activeCall
+    const { callId } = await manthan.mutation(api.calls.startCall, { spaceId, kind: "audio" });
+    const ringingView = await saee.query(api.calls.getActiveCall, { spaceId });
+    expect(ringingView?._id).toBe(callId);
+    expect(ringingView?.status).toBe("ringing");
+
+    // Caller cuts call immediately -> activeCall clears and scheduled call notification is aborted
+    await manthan.mutation(api.calls.updateCallState, {
+      spaceId,
+      callId,
+      status: "missed",
+    });
+    const afterCut = await saee.query(api.calls.getActiveCall, { spaceId });
+    expect(afterCut).toBeNull();
+
+    // Late Accept / sendSignal from partner cannot resurrect the cut call
+    const lateAccept = await saee.mutation(api.calls.updateCallState, {
+      spaceId,
+      callId,
+      status: "connecting",
+    });
+    expect(lateAccept.updated).toBe(false);
+    expect(lateAccept.alreadyEnded).toBe(true);
+    expect(lateAccept.status).toBe("missed");
+
+    const lateSignal = await saee.mutation(api.calls.sendSignal, {
+      spaceId,
+      callId,
+      answerSdp: '{"type":"answer","sdp":"v=0"}',
+    });
+    expect(lateSignal.ok).toBe(false);
+    expect(lateSignal.ended).toBe(true);
+
+    // Next fresh call supports batched ICE candidates cleanly
+    const { callId: call2 } = await manthan.mutation(api.calls.startCall, { spaceId, kind: "video" });
+    const batchRes = await saee.mutation(api.calls.sendSignal, {
+      spaceId,
+      callId: call2,
+      iceCandidatesBatch: ['{"candidate":"c1"}', '{"candidate":"c2"}'],
+    });
+    expect(batchRes.ok).toBe(true);
+    const call2Doc = await manthan.query(api.calls.getCall, { spaceId, callId: call2 });
+    expect(call2Doc?.iceCandidates?.length).toBe(2);
+  });
 });

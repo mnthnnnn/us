@@ -128,7 +128,6 @@ export default function RootLayout() {
                     <ReduceMotionSync />
                     <OSBridge />
                     <PwaShellBridge />
-                    <CallWatcherBridge />
                     <HeartbeatWatcherBridge />
                     <AppLockGuard />
                     <StatusBar style="auto" />
@@ -142,6 +141,7 @@ export default function RootLayout() {
                     </ExpandHost>
                     <ToastHost />
                     <IncomingAlertBannerHost />
+                    <CallWatcherBridge />
                   </DemoProvider>
                 </UsConvexProvider>
               </ThemeProvider>

@@ -76,8 +76,8 @@ import {
 import { symbolProps } from "@/lib/symbols";
 import { reportTabScroll, setTabBarHidden } from "@/lib/tab-scroll";
 import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
-import { useLiveUs } from "@/lib/useLiveUs";
-import { useR2Urls } from "@/lib/useR2Urls";
+import { useLiveChat, useLiveUs } from "@/lib/useLiveUs";
+import { primeR2Url, useR2Urls } from "@/lib/useR2Urls";
 import { useSpaceAvatars, type AvatarImageSource } from "@/lib/useSpaceAvatars";
 
 const SPEEDS = ["1x", "1.5x", "2x"] as const;
@@ -831,6 +831,7 @@ export function ChatScreen() {
   } = useDemo();
 
   const live = useLiveUs();
+  const liveChat = useLiveChat();
   const isLive = live.isLive;
   const pathname = usePathname();
   const isFocused = pathname === "/chat" || pathname === "/(tabs)/chat";
@@ -1038,7 +1039,7 @@ export function ChatScreen() {
       const g = globalThis as unknown as { document?: { visibilityState?: string } };
       if (Platform.OS === "web" && g.document?.visibilityState === "hidden") return;
 
-      const unseen = live.chatMessages
+      const unseen = liveChat.chatMessages
         .filter((m) => m.authorId !== live.userId && !m.seenAt && !seenSentRef.current.has(m._id))
         .map((m) => m._id);
       if (!forceMarkAll && unseen.length === 0) return;
@@ -1049,7 +1050,7 @@ export function ChatScreen() {
           for (const id of unseen) seenSentRef.current.delete(id);
         });
     },
-    [isFocused, isLive, live.actions, live.chatMessages, live.spaceId, live.userId],
+    [isFocused, isLive, live.actions, liveChat.chatMessages, live.spaceId, live.userId],
   );
 
   useEffect(() => {
@@ -1102,14 +1103,14 @@ export function ChatScreen() {
   }, [isLive, syncSeenReceipts]);
 
   const mediaKeys = useMemo(
-    () => (isLive ? live.chatMessages.flatMap((m) => [m.thumbR2Key, m.r2Key]) : []),
-    [isLive, live.chatMessages],
+    () => (isLive ? liveChat.chatMessages.flatMap((m) => [m.thumbR2Key, m.r2Key]) : []),
+    [isLive, liveChat.chatMessages],
   );
   const r2Urls = useR2Urls(live.spaceId, mediaKeys);
 
   const visibleMessages: LiveDisplayMsg[] = useMemo(() => {
     if (isLive) {
-      const serverMsgs: LiveDisplayMsg[] = [...live.chatMessages].reverse().map((m) => {
+      const serverMsgs: LiveDisplayMsg[] = [...liveChat.chatMessages].reverse().map((m) => {
         const myReaction = m.reactions?.find((r) => r.userId === live.userId)?.reaction as
           | WarmReaction
           | undefined;
@@ -1195,7 +1196,7 @@ export function ChatScreen() {
     return state.messages.filter((m) => !m.deletedForMe);
   }, [
     isLive,
-    live.chatMessages,
+    liveChat.chatMessages,
     live.userId,
     offlineQueue,
     optimisticEdits,
@@ -1452,25 +1453,44 @@ export function ChatScreen() {
     if (voicePreviewSec === null) return;
     if (isLive) {
       if (!recordedVoice) return;
-      setMediaBusy(true);
+      const note = recordedVoice;
+      const optClientId = `voice-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      // Show optimistic voice bubble immediately (0ms delay), then upload to R2 + send in background.
+      setRecordedVoice(null);
+      setVoicePreviewSec(null);
       setMediaError(null);
+      setMediaBusy(true);
+      success();
+      setOptimisticQueue((prev) => [
+        ...prev,
+        {
+          clientId: optClientId,
+          spaceId: live.spaceId!,
+          type: "voice",
+          body: `Voice note (${note.durationSec}s)`,
+          mimeType: note.mimeType,
+          bytes: note.bytes,
+          durationSec: note.durationSec,
+          waveform: note.waveform,
+          createdAt: Date.now(),
+        },
+      ]);
       try {
-        const { r2Key } = await uploader.uploadVoice(recordedVoice);
+        const { r2Key } = await uploader.uploadVoice(note);
+        primeR2Url(r2Key, note.uri);
         await sendLiveOrQueue({
           type: "voice",
-          body: `Voice note (${recordedVoice.durationSec}s)`,
+          body: `Voice note (${note.durationSec}s)`,
           r2Key,
-          mimeType: recordedVoice.mimeType,
-          bytes: recordedVoice.bytes,
-          durationSec: recordedVoice.durationSec,
-          waveform: recordedVoice.waveform,
+          mimeType: note.mimeType,
+          bytes: note.bytes,
+          durationSec: note.durationSec,
+          waveform: note.waveform,
         });
-        success();
-        setRecordedVoice(null);
-        setVoicePreviewSec(null);
       } catch (e) {
         setMediaError(e instanceof Error ? e.message : "Could not upload voice note.");
       } finally {
+        setOptimisticQueue((prev) => prev.filter((q) => q.clientId !== optClientId));
         setMediaBusy(false);
       }
       return;
@@ -1847,9 +1867,9 @@ export function ChatScreen() {
         <View className="mx-auto w-full max-w-[560px]">
           <SampleToggle />
 
-          {isLive && live.chatStatus === "CanLoadMore" ? (
+          {isLive && liveChat.chatStatus === "CanLoadMore" ? (
             <View className="mb-3 items-center">
-              <QuietAction label="Load earlier messages" onPress={() => live.loadMoreChat(25)} />
+              <QuietAction label="Load earlier messages" onPress={() => liveChat.loadMoreChat(25)} />
             </View>
           ) : null}
 

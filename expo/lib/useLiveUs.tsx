@@ -130,6 +130,37 @@ const defaultLiveValue: LiveSpaceContextValue = {
 
 const LiveSpaceContext = createContext<LiveSpaceContextValue>(defaultLiveValue);
 
+export interface LiveChatContextValue {
+  chatMessages: ReturnType<typeof useChatPaginatedQuery>["results"];
+  loadMoreChat: ReturnType<typeof useChatPaginatedQuery>["loadMore"];
+  chatStatus: ReturnType<typeof useChatPaginatedQuery>["status"];
+}
+
+const LiveChatContext = createContext<LiveChatContextValue>({
+  chatMessages: [],
+  loadMoreChat: () => {},
+  chatStatus: "Exhausted",
+});
+
+function LiveChatBridge({
+  spaceId,
+  children,
+}: {
+  spaceId: Id<"spaces"> | undefined;
+  children: ReactNode;
+}) {
+  const chatPaginated = useChatPaginatedQuery(spaceId);
+  const value = useMemo<LiveChatContextValue>(
+    () => ({
+      chatMessages: chatPaginated.results,
+      loadMoreChat: chatPaginated.loadMore,
+      chatStatus: chatPaginated.status,
+    }),
+    [chatPaginated.loadMore, chatPaginated.results, chatPaginated.status],
+  );
+  return <LiveChatContext.Provider value={value}>{children}</LiveChatContext.Provider>;
+}
+
 /**
  * Mounted inside ConvexAuthProvider so reactive queries and mutations run cleanly
  * when authenticated and signed into a real two-member space.
@@ -145,7 +176,6 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
   const littleWindows = useWindowsQuery(spaceId);
   const presenceList = usePresenceQuery(spaceId);
   const homeSummary = useHomeSummaryQuery(spaceId);
-  const chatPaginated = useChatPaginatedQuery(spaceId);
 
   const registerToken = useMutation(api.notifications.registerPushToken);
   const registerDevice = useMutation(api.spaces.registerDeviceSession);
@@ -246,9 +276,9 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
       littleWindows,
       presenceList,
       homeSummary,
-      chatMessages: chatPaginated.results,
-      loadMoreChat: chatPaginated.loadMore,
-      chatStatus: chatPaginated.status,
+      chatMessages: defaultLiveValue.chatMessages,
+      loadMoreChat: defaultLiveValue.loadMoreChat,
+      chatStatus: defaultLiveValue.chatStatus,
       actions: {
         sendPing,
         submitAnswer,
@@ -273,9 +303,6 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
     [
       addCustomPrompt,
       addMemory,
-      chatPaginated.loadMore,
-      chatPaginated.results,
-      chatPaginated.status,
       deleteMessage,
       editMessage,
       homeSummary,
@@ -307,9 +334,17 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <LiveSpaceContext.Provider value={value}>{children}</LiveSpaceContext.Provider>;
+  return (
+    <LiveSpaceContext.Provider value={value}>
+      <LiveChatBridge spaceId={spaceId}>{children}</LiveChatBridge>
+    </LiveSpaceContext.Provider>
+  );
 }
 
 export function useLiveUs(): LiveSpaceContextValue {
   return useContext(LiveSpaceContext);
+}
+
+export function useLiveChat(): LiveChatContextValue {
+  return useContext(LiveChatContext);
 }

@@ -9,7 +9,7 @@ import { api } from "@/convex/_generated/api";
 import { getLocalHour } from "@/convex/lib/security";
 import { heartbeatHaptic, setHapticPreferences, tick } from "@/lib/haptics";
 import { armWebAudio, setSoundPreferences } from "@/lib/sound";
-import { useLiveUs } from "@/lib/useLiveUs";
+import { useLiveChat, useLiveUs } from "@/lib/useLiveUs";
 import {
   subscribeToWebPushFromUserTap,
   syncDirectAppBadge,
@@ -31,6 +31,7 @@ export function PwaShellBridge() {
   const router = useRouter();
   const pathname = usePathname();
   const live = useLiveUs();
+  const liveChat = useLiveChat();
   const [waitingWorker, setWaitingWorker] = useState<{ postMessage: (msg: unknown) => void } | null>(
     null,
   );
@@ -92,7 +93,7 @@ export function PwaShellBridge() {
 
   useEffect(() => {
     if (!live.isLive || !live.spaceId || !live.userId) return;
-    if (live.chatStatus === "LoadingFirstPage") return;
+    if (liveChat.chatStatus === "LoadingFirstPage") return;
 
     if (msgSeededSpaceRef.current !== live.spaceId) {
       msgSeededSpaceRef.current = live.spaceId;
@@ -100,11 +101,11 @@ export function PwaShellBridge() {
       // while keeping brand-new messages created right around/after mount eligible for top alert.
       const cutoff = Date.now() - 2500;
       knownMsgIdsRef.current = new Set(
-        live.chatMessages
+        liveChat.chatMessages
           .filter((m) => m.createdAt < cutoff || m.authorId === live.userId || Boolean(m.seenAt))
           .map((m) => m._id),
       );
-      if (live.chatMessages.every((m) => knownMsgIdsRef.current.has(m._id))) {
+      if (liveChat.chatMessages.every((m) => knownMsgIdsRef.current.has(m._id))) {
         return;
       }
     }
@@ -120,7 +121,7 @@ export function PwaShellBridge() {
           : h >= prefs.quietHoursStartHour && h < prefs.quietHoursEndHour;
     }
 
-    for (const msg of live.chatMessages) {
+    for (const msg of liveChat.chatMessages) {
       if (knownMsgIdsRef.current.has(msg._id)) continue;
       knownMsgIdsRef.current.add(msg._id);
       if (msg.authorId !== live.userId && !msg.seenAt && !inChat && !inQuiet) {
@@ -139,7 +140,7 @@ export function PwaShellBridge() {
         });
       }
     }
-  }, [live.chatMessages, live.chatStatus, live.isLive, live.partnerName, live.spaceData?.preferences, live.spaceId, live.userId, pathname]);
+  }, [liveChat.chatMessages, liveChat.chatStatus, live.isLive, live.partnerName, live.spaceData?.preferences, live.spaceId, live.userId, pathname]);
 
   useEffect(() => {
     if (!live.isLive || !live.spaceId || !live.userId) return;

@@ -188,9 +188,16 @@ export const dispatchMemberNotification = internalMutation({
     detailedBody: v.optional(v.string()),
     targetRoute: v.string(),
     isCall: v.optional(v.boolean()),
+    callId: v.optional(v.id("calls")),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
+    if (args.callId) {
+      const call = await ctx.db.get(args.callId);
+      if (!call || call.status !== "ringing") {
+        return { skipped: "call_no_longer_ringing" };
+      }
+    }
     const space = await ctx.db.get(args.spaceId);
     if (!space || space.status === "disconnected") return { skipped: "disconnected" };
 

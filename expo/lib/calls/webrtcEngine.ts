@@ -22,6 +22,12 @@ export interface RtcTrackHandle {
   stop: () => void;
 }
 
+type RtcReceiverHandle = {
+  track?: RtcTrackHandle | null;
+  playoutDelayHint?: number;
+  jitterBufferTarget?: number;
+};
+
 export interface RtcPeerHandle {
   iceConnectionState: string;
   connectionState: string;
@@ -30,6 +36,7 @@ export interface RtcPeerHandle {
   remoteDescription: { type: string; sdp: string } | null;
   addTrack: (track: RtcTrackHandle, stream: RtcStreamHandle) => void;
   getSenders?: () => { track?: RtcTrackHandle | null; replaceTrack?: (t: RtcTrackHandle | null) => Promise<void> }[];
+  getReceivers?: () => RtcReceiverHandle[];
   createOffer: (opts?: { iceRestart?: boolean }) => Promise<{ type: string; sdp: string }>;
   createAnswer: () => Promise<{ type: string; sdp: string }>;
   setLocalDescription: (desc: { type: string; sdp: string }) => Promise<void>;
@@ -39,7 +46,7 @@ export interface RtcPeerHandle {
   getStats?: () => Promise<Iterable<{ type?: string; state?: string; nominated?: boolean; remoteCandidateId?: string; candidateType?: string }>>;
   close: () => void;
   onicecandidate: ((ev: { candidate: unknown }) => void) | null;
-  ontrack: ((ev: { track?: RtcTrackHandle; streams?: RtcStreamHandle[] }) => void) | null;
+  ontrack: ((ev: { track?: RtcTrackHandle; receiver?: RtcReceiverHandle; streams?: RtcStreamHandle[] }) => void) | null;
   onconnectionstatechange: (() => void) | null;
   oniceconnectionstatechange: (() => void) | null;
 }
@@ -55,12 +62,22 @@ type RtcGlobal = {
     iceServers: IceServerItem[];
     iceTransportPolicy?: "all" | "relay";
     iceCandidatePoolSize?: number;
+    bundlePolicy?: "balanced" | "max-compat" | "max-bundle";
+    rtcpMuxPolicy?: "require";
   }) => RtcPeerHandle;
   MediaStream?: RtcMediaStreamCtor;
   navigator?: {
     mediaDevices?: {
       getUserMedia: (c: {
-        audio: boolean | { echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean };
+        audio:
+          | boolean
+          | {
+              echoCancellation?: boolean;
+              noiseSuppression?: boolean;
+              autoGainControl?: boolean;
+              channelCount?: number;
+              latency?: number;
+            };
         video:
           | boolean
           | { facingMode: string; width?: { ideal: number }; height?: { ideal: number } };
@@ -148,6 +165,8 @@ export async function createPeerSession(params: {
     echoCancellation: true,
     noiseSuppression: true,
     autoGainControl: true,
+    channelCount: 1,
+    latency: 0.01,
   };
 
   let localStream: RtcStreamHandle;
@@ -182,7 +201,9 @@ export async function createPeerSession(params: {
   const pc = new g.RTCPeerConnection({
     iceServers: params.iceServers,
     iceTransportPolicy: params.iceTransportPolicy ?? "all",
-    iceCandidatePoolSize: 4,
+    iceCandidatePoolSize: 6,
+    bundlePolicy: "max-bundle",
+    rtcpMuxPolicy: "require",
   });
   for (const track of localStream.getTracks()) {
     pc.addTrack(track, localStream);
@@ -196,6 +217,22 @@ export async function createPeerSession(params: {
     }
   };
   pc.ontrack = (ev) => {
+    // Request minimal live audio playout delay so voice feels instant instead of buffering 2-3s.
+    try {
+      const rx = ev.receiver;
+      if (rx && rx.track?.kind === "audio") {
+        if ("playoutDelayHint" in rx) rx.playoutDelayHint = 0;
+        if ("jitterBufferTarget" in rx) rx.jitterBufferTarget = 0;
+      }
+      for (const r of pc.getReceivers?.() ?? []) {
+        if (r.track?.kind === "audio") {
+          if ("playoutDelayHint" in r) r.playoutDelayHint = 0;
+          if ("jitterBufferTarget" in r) r.jitterBufferTarget = 0;
+        }
+      }
+    } catch {
+      // Browser may not expose playout hints; safe no-op.
+    }
     const incomingTrack = ev.track;
     if (incomingTrack) {
       const exists = collectedTracks.some((t) =>
