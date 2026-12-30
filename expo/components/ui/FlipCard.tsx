@@ -202,7 +202,7 @@ const styles = StyleSheet.create({
   face: {
     position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
     backfaceVisibility: "hidden",
-    shadowColor: "#000",
+    shadowColor: "#B46E82",
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 10 },
   },

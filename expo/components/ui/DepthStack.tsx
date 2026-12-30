@@ -515,7 +515,7 @@ const styles = StyleSheet.create({
   card: { position: "absolute" },
   caption: { position: "absolute", left: 0, right: 0, top: 0 },
   face: {
-    shadowColor: "#000",
+    shadowColor: "#B46E82",
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
   },

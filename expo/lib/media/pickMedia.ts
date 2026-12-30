@@ -128,7 +128,7 @@ export async function pickDocumentForUpload(): Promise<PickedDocumentFile | null
   const res = await fetch(asset.uri);
   const blob = await res.blob();
   if (blob.size > MEDIA_CAPS.file.maxUploadBytes) {
-    throw new Error("File exceeds the 25 MB upload limit.");
+    throw new Error("File exceeds the 10 MB upload limit.");
   }
   const mimeType = asset.mimeType || blob.type || "application/pdf";
   const extMatch = /\.([a-zA-Z0-9]+)$/.exec(asset.name);

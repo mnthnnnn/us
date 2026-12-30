@@ -316,7 +316,7 @@ function DeckCard({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   empty: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
-  card: { shadowColor: "#000", shadowRadius: 16, shadowOffset: { width: 0, height: 8 } },
+  card: { shadowColor: "#B46E82", shadowRadius: 16, shadowOffset: { width: 0, height: 8 } },
   label: {
     position: "absolute",
     top: space.margin,

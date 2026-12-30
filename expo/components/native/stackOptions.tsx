@@ -1,4 +1,16 @@
 import type { NativeStackNavigationOptions } from "expo-router/native-stack";
+import { Platform } from "react-native";
 
-/** Spread into every `<Stack screenOptions>`; iOS and web keep the native header, so this is empty here. */
-export const platformStackOptions: NativeStackNavigationOptions = {};
+/**
+ * Smooth stack transitions across iOS (native slide) and Web/PWA (subtle fade).
+ * Prevents abrupt frame jumps or blank flashes when opening menus, Diary, Scrapbook, or Settings.
+ */
+export const platformStackOptions: NativeStackNavigationOptions =
+  Platform.OS === "web"
+    ? {
+        animation: "fade",
+        animationDuration: 200,
+      }
+    : {
+        animation: "default",
+      };

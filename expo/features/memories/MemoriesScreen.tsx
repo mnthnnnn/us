@@ -8,7 +8,7 @@ import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ExpandCard } from "@/components/ui/ExpandCard";
+import { ExpandCard, useExpandControl } from "@/components/ui/ExpandCard";
 import {
   DuskPhotoFrame,
   GlassIconButton,
@@ -117,6 +117,7 @@ export function MemoriesScreen() {
   const addNoteLive = useMutation(api.memories.addMemoryNote);
   const deleteMemoryLive = useMutation(api.memories.deleteMemory);
   const markTabViewed = useMutation(api.us.markTabViewed);
+  const expandCtl = useExpandControl();
   const [confirmDeleteMemId, setConfirmDeleteMemId] = useState<string | null>(null);
   const [deletingMem, setDeletingMem] = useState(false);
 
@@ -548,6 +549,7 @@ export function MemoriesScreen() {
                                       .then(() => {
                                         success();
                                         setConfirmDeleteMemId(null);
+                                        expandCtl.close();
                                       })
                                       .catch(() => {})
                                       .finally(() => setDeletingMem(false));

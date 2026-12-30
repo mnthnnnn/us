@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.stack,
     borderRadius: radius.card,
     elevation: 3,
-    shadowColor: "#000",
+    shadowColor: "#B46E82",
     shadowOpacity: 0.16,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },

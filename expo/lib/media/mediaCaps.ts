@@ -65,7 +65,7 @@ export function validateClipForUpload(meta: {
     return { ok: false, reason: `Transcode clips to ${MEDIA_CAPS.clip.maxHeightPx}p H.264 before upload.` };
   }
   if (meta.bytes > MEDIA_CAPS.clip.maxUploadBytes) {
-    return { ok: false, reason: "Compressed clip exceeds 100 MB limit." };
+    return { ok: false, reason: "Compressed clip exceeds 12 MB limit." };
   }
   return { ok: true };
 }

@@ -55,7 +55,13 @@ export type ExpandCardProps = {
 
 type Frame = { x: number; y: number; width: number; height: number };
 type Story = { id: number; face: ReactNode; body: ReactNode; frame: Frame; corner: number; onClose?: () => void };
-type Host = { shownId: number | null; open: (story: Story) => void };
+type Host = {
+  activeId: number | null;
+  shownId: number | null;
+  open: (story: Story) => void;
+  updateStory: (id: number, face: ReactNode, body: ReactNode) => void;
+  requestClose: () => void;
+};
 
 const HostContext = createContext<Host | null>(null);
 
@@ -71,16 +77,37 @@ const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
 
 let nextStoryId = 0;
 
+/** Optional control hook for children rendered inside an ExpandCard story to close the overlay smoothly. */
+export function useExpandControl() {
+  const host = useContext(HostContext);
+  return useMemo(
+    () => ({
+      close: () => host?.requestClose(),
+    }),
+    [host],
+  );
+}
+
 /** Hosts the story an ExpandCard grows into, above every screen and the tab bar. The root layout mounts it. */
 export function ExpandHost({ children }: { children: ReactNode }) {
   const [story, setStory] = useState<Story | null>(null);
   const [shown, setShown] = useState(false);
+  const [closeSeq, setCloseSeq] = useState(0);
   const openStory = useRef<Story | null>(null);
 
   const open = useCallback((next: Story) => {
     openStory.current = next;
     setShown(false);
     setStory(next);
+  }, []);
+  const updateStory = useCallback((id: number, face: ReactNode, body: ReactNode) => {
+    setStory((cur) => {
+      if (!cur || cur.id !== id) return cur;
+      return { ...cur, face, body };
+    });
+  }, []);
+  const requestClose = useCallback(() => {
+    setCloseSeq((n) => n + 1);
   }, []);
   const onShown = useCallback(() => setShown(true), []);
   const onClosed = useCallback(() => {
@@ -90,13 +117,30 @@ export function ExpandHost({ children }: { children: ReactNode }) {
     setShown(false);
     closed?.onClose?.();
   }, []);
-  const value = useMemo(() => ({ shownId: story && shown ? story.id : null, open }), [open, shown, story]);
+  const value = useMemo(
+    () => ({
+      activeId: story?.id ?? null,
+      shownId: story && shown ? story.id : null,
+      open,
+      updateStory,
+      requestClose,
+    }),
+    [open, requestClose, shown, story, updateStory],
+  );
 
   return (
     <HostContext.Provider value={value}>
       <View style={styles.root}>
         {children}
-        {story ? <StoryOverlay key={story.id} story={story} onShown={onShown} onClosed={onClosed} /> : null}
+        {story ? (
+          <StoryOverlay
+            key={story.id}
+            story={story}
+            closeSignal={closeSeq}
+            onShown={onShown}
+            onClosed={onClosed}
+          />
+        ) : null}
       </View>
     </HostContext.Provider>
   );
@@ -111,6 +155,13 @@ export function ExpandCard({ face, children, accessibilityLabel, style, onOpen, 
   const pressStyle = useAnimatedStyle(() => ({ transform: [{ scale: press.value }] }));
   const flat = StyleSheet.flatten(style);
   const corner = typeof flat?.borderRadius === "number" ? flat.borderRadius : themeRadius.card;
+
+  const isActive = host?.activeId === id;
+  useEffect(() => {
+    if (isActive) {
+      host?.updateStory(id, face, children);
+    }
+  }, [children, face, host, id, isActive]);
 
   return (
     <View
@@ -144,9 +195,9 @@ export function ExpandCard({ face, children, accessibilityLabel, style, onOpen, 
   );
 }
 
-type OverlayProps = { story: Story; onShown: () => void; onClosed: () => void };
+type OverlayProps = { story: Story; closeSignal: number; onShown: () => void; onClosed: () => void };
 
-function StoryOverlay({ story, onShown, onClosed }: OverlayProps) {
+function StoryOverlay({ story, closeSignal, onShown, onClosed }: OverlayProps) {
   const { width: W, height: H } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
@@ -176,6 +227,14 @@ function StoryOverlay({ story, onShown, onClosed }: OverlayProps) {
     [fade, onClosed, progress, reduced, scroller],
   );
   const closeFromJS = useCallback(() => scheduleOnUI(close, 0), [close]);
+
+  const mountedCloseRef = useRef(closeSignal);
+  useEffect(() => {
+    if (closeSignal !== mountedCloseRef.current) {
+      mountedCloseRef.current = closeSignal;
+      closeFromJS();
+    }
+  }, [closeFromJS, closeSignal]);
 
   // A new face (symbols, images) takes a frame or two to draw, so the card stays in place until the story's copy has.
   const reveal = useCallback(() => {
