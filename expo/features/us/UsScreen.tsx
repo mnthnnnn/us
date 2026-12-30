@@ -1,4 +1,4 @@
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "expo-router";
 import { useEffect, useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -73,8 +73,12 @@ export function UsScreen() {
     ? `${selfName} & ${partnerName}`.toUpperCase()
     : `${state.sharedSettings.spaceName.toUpperCase()} · MANTHAN & SAEE`;
 
+  const usCounts = useQuery(
+    api.us.getUsCounts,
+    isLive && live.spaceId ? { spaceId: live.spaceId } : "skip",
+  );
   const counts = isLive
-    ? live.homeSummary?.counts
+    ? usCounts ?? live.homeSummary?.counts
     : {
         letters: state.letters.length,
         goals: state.futureGoals.length,

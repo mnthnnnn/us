@@ -31,24 +31,18 @@ export const getHomeSummary = query({
       todayQuestion,
       homePins,
       heartbeatStates,
-      counts,
     ] = await Promise.all([
-      ctx.db.query("plans").withIndex("by_space_starts", (q) => q.eq("spaceId", args.spaceId)).order("asc").take(10),
+      ctx.db.query("plans").withIndex("by_space_starts", (q) => q.eq("spaceId", args.spaceId)).order("asc").take(6),
       ctx.db.query("memories").withIndex("by_space_date_key", (q) => q.eq("spaceId", args.spaceId).eq("dateKey", monthDayKey)).take(1),
       ctx.db.query("memories").withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId)).order("desc").first(),
       ctx.db.query("clips").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").first(),
-      ctx.db.query("letters").withIndex("by_space_status_unlock", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(10),
-      ctx.db.query("futureGoals").withIndex("by_space_status", (q) => q.eq("spaceId", args.spaceId).eq("status", "active")).take(10),
-      ctx.db.query("notifications").withIndex("by_recipient_created", (q) => q.eq("recipientId", userId)).order("desc").take(15),
-      ctx.db.query("messages").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(15),
+      ctx.db.query("letters").withIndex("by_space_status_unlock", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(6),
+      ctx.db.query("futureGoals").withIndex("by_space_status", (q) => q.eq("spaceId", args.spaceId).eq("status", "active")).take(6),
+      ctx.db.query("notifications").withIndex("by_recipient_created", (q) => q.eq("recipientId", userId)).order("desc").take(10),
+      ctx.db.query("messages").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(10),
       ctx.db.query("dailyQuestions").withIndex("by_space_date", (q) => q.eq("spaceId", args.spaceId).eq("dateKey", todayDateKey)).unique(),
-      ctx.db.query("homePins").withIndex("by_space_status_show", (q) => q.eq("spaceId", args.spaceId).eq("status", "active").lte("showFromAt", now)).order("desc").take(4),
-      ctx.db.query("heartbeatStates").withIndex("by_space", (q) => q.eq("spaceId", args.spaceId)).take(4),
-      Promise.all([
-        ctx.db.query("musicItems").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(20),
-        ctx.db.query("gratitude").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(20),
-        ctx.db.query("bucketList").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(20),
-      ]),
+      ctx.db.query("homePins").withIndex("by_space_status_show", (q) => q.eq("spaceId", args.spaceId).eq("status", "active").lte("showFromAt", now)).order("desc").take(3),
+      ctx.db.query("heartbeatStates").withIndex("by_space", (q) => q.eq("spaceId", args.spaceId)).take(2),
     ]);
 
     const todayAnswers = todayQuestion
@@ -148,10 +142,42 @@ export const getHomeSummary = query({
         letters: safeLetters.length,
         goals: visibleGoals.length,
         plans: plans.length,
-        music: counts[0].length,
-        gratitude: counts[1].length,
-        bucket: counts[2].length,
+        music: 0,
+        gratitude: 0,
+        bucket: 0,
       },
+    };
+  },
+});
+
+// Scoped counts loaded ONLY on the Us hub & Export screens so everyday Chat/Home updates don't re-read Music/Gratitude/Bucket tables.
+export const getUsCounts = query({
+  args: { spaceId: v.id("spaces") },
+  handler: async (ctx, args) => {
+    const { userId } = await requireMember(ctx, args.spaceId, { allowDisconnectedRead: true });
+    const now = Date.now();
+    const [plans, letters, goals, music, gratitude, bucket] = await Promise.all([
+      ctx.db.query("plans").withIndex("by_space_stage", (q) => q.eq("spaceId", args.spaceId)).take(50),
+      ctx.db.query("letters").withIndex("by_space_status_unlock", (q) => q.eq("spaceId", args.spaceId)).take(50),
+      ctx.db.query("futureGoals").withIndex("by_space_status", (q) => q.eq("spaceId", args.spaceId).eq("status", "active")).take(50),
+      ctx.db.query("musicItems").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(50),
+      ctx.db.query("gratitude").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(50),
+      ctx.db.query("bucketList").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(50),
+    ]);
+    const safeLetters = letters
+      .filter((l) => l.status !== "cancelled")
+      .map((l) => sanitizeLetterForMember(l, userId, now))
+      .filter((l): l is NonNullable<typeof l> => l !== null);
+    const visibleGoals = goals.filter(
+      (g) => g.kind === "shared" || g.supportVisibility === "shared" || g.ownerId === userId,
+    );
+    return {
+      letters: safeLetters.length,
+      goals: visibleGoals.length,
+      plans: plans.length,
+      music: music.length,
+      gratitude: gratitude.length,
+      bucket: bucket.length,
     };
   },
 });

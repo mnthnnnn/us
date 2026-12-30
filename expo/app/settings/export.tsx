@@ -103,7 +103,11 @@ export default function ExportBackupScreen() {
   const [prepared, setPrepared] = useState(false);
 
   const liveSpaceId = live.spaceId;
-  const counts = live.isLive ? live.homeSummary?.counts : null;
+  const usCounts = useQuery(
+    api.us.getUsCounts,
+    live.isLive && liveSpaceId ? { spaceId: liveSpaceId } : "skip",
+  );
+  const counts = live.isLive ? usCounts ?? live.homeSummary?.counts : null;
 
   return (
     <PaperPage>
