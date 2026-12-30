@@ -1590,10 +1590,10 @@
       timezone: "Asia/Kolkata",
       liveAppUrl: "/",
       fallbackHostedUrl: "https://us-saeemanthan.vercel.app/",
-      apkUrl: "/us-app.apk",
+      apkUrl: "https://expo.dev/artifacts/eas/uZu-dFCwCRfXLiN312qpZpZDXP-0qP2LEnNM0RvvACk.apk",
       apkVersion: "v1.0.0",
-      apkSizeLabel: "48 MB (Universal APK)",
-      apkSha256: "Attach signed EAS APK to compute SHA-256",
+      apkSizeLabel: "107.3 MB (Universal APK)",
+      apkSha256: "EAS build f4f344d6 (Android 8.0+)",
       otaNote: "Web/PWA updates arrive automatically over the air; Android APK updates swap cleanly into apkUrl above.",
       letterTitle: "Saee",
       letterHeadline: "I made a world only for us",
@@ -1891,7 +1891,14 @@
           return;
         }
         if (cfg.apkUrl.indexOf("http") === 0) {
-          window.location.href = cfg.apkUrl;
+          showTab("android");
+          var a = document.createElement("a");
+          a.href = cfg.apkUrl;
+          a.rel = "noopener";
+          a.download = "US-Saee.apk";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
           return;
         }
         try {
