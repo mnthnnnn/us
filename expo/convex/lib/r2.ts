@@ -169,7 +169,9 @@ export async function createSignedR2Url(params: {
 
   const parsed = new URL(cfg.endpoint);
   const host = parsed.host;
-  const canonicalUri = `/${encodeRfc3986Path(params.bucket)}/${encodeRfc3986Path(params.objectKey)}`;
+  const canonicalUri = params.objectKey
+    ? `/${encodeRfc3986Path(params.bucket)}/${encodeRfc3986Path(params.objectKey)}`
+    : `/${encodeRfc3986Path(params.bucket)}`;
   const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
 
   const signedHeadersList = params.method === "PUT" && params.contentType ? ["content-type", "host"] : ["host"];
@@ -275,7 +277,9 @@ async function signedS3Fetch(params: {
   const dateStamp = amzDate.slice(0, 8);
   const parsed = new URL(cfg.endpoint);
   const host = parsed.host;
-  const canonicalUri = `/${encodeRfc3986Path(params.bucket)}/${encodeRfc3986Path(params.objectKey)}`;
+  const canonicalUri = params.objectKey
+    ? `/${encodeRfc3986Path(params.bucket)}/${encodeRfc3986Path(params.objectKey)}`
+    : `/${encodeRfc3986Path(params.bucket)}`;
   const canonicalQuery = params.queryString ?? "";
   const payloadHash = await sha256Hex(params.body ?? "");
 
@@ -409,4 +413,44 @@ export async function deleteR2Object(params: {
     objectKey: params.objectKey,
     config: params.config,
   });
+}
+
+export async function listR2Objects(params: {
+  bucket: string;
+  prefix?: string;
+  maxKeys?: number;
+  config?: R2Config;
+}): Promise<{ key: string; bytes: number; lastModified?: string }[]> {
+  const queryParts = ["list-type=2", `max-keys=${params.maxKeys ?? 1000}`];
+  if (params.prefix) queryParts.push(`prefix=${encodeURIComponent(params.prefix)}`);
+  queryParts.sort();
+
+  const res = await signedS3Fetch({
+    method: "GET",
+    bucket: params.bucket,
+    objectKey: "",
+    queryString: queryParts.join("&"),
+    config: params.config,
+  });
+  const xml = await res.text();
+  if (!res.ok) {
+    throw new Error(`R2 list failed (${res.status}): ${xml}`);
+  }
+  const items: { key: string; bytes: number; lastModified?: string }[] = [];
+  const contentsRegex = /<Contents>([\s\S]*?)<\/Contents>/g;
+  let match: RegExpExecArray | null;
+  while ((match = contentsRegex.exec(xml)) !== null) {
+    const block = match[1];
+    const keyMatch = /<Key>([^<]+)<\/Key>/.exec(block);
+    const sizeMatch = /<Size>(\d+)<\/Size>/.exec(block);
+    const modMatch = /<LastModified>([^<]+)<\/LastModified>/.exec(block);
+    if (keyMatch?.[1]) {
+      items.push({
+        key: keyMatch[1],
+        bytes: Number(sizeMatch?.[1] ?? 0),
+        lastModified: modMatch?.[1],
+      });
+    }
+  }
+  return items;
 }

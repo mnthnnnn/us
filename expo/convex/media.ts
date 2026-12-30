@@ -9,6 +9,7 @@ import {
   getR2Config,
   getR2ObjectBytes,
   initiateR2MultipartUpload,
+  listR2Objects,
   validateMediaUploadRequest,
   type MediaCategory,
 } from "./lib/r2";
@@ -413,6 +414,117 @@ export const verifyR2RoundTrip = internalAction({
       photoBytes: downloadedPhoto.length,
       clipRoundTripOk: downloadedClip.length === clipPayload.length && downloadedClip[4] === clipPayload[4],
       clipBytes: downloadedClip.length,
+    };
+  },
+});
+
+export const inspectBucketStorage = internalAction({
+  args: { cleanSyntheticTestObjects: v.optional(v.boolean()) },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    mediaCount: number;
+    mediaTotalBytes: number;
+    realMediaCount: number;
+    backupsCount: number;
+    backupsTotalBytes: number;
+    dbSpacesCount: number;
+    deletedKeysCount: number;
+    deletedBytes: number;
+  }> => {
+    const cfg = getR2Config();
+    const dbStats = (await ctx.runQuery(internal.media.countDbSpacesAndMedia, {})) as {
+      spacesCount: number;
+      referencedR2Keys: string[];
+    };
+    const [mediaObjects, backupObjects] = await Promise.all([
+      listR2Objects({ bucket: cfg.mediaBucket, config: cfg }),
+      listR2Objects({ bucket: cfg.backupsBucket, config: cfg }),
+    ]);
+
+    let deletedKeysCount = 0;
+    let deletedBytes = 0;
+    if (args.cleanSyntheticTestObjects) {
+      // Only remove synthetic probe/test objects (<= 100 bytes) or orphaned keys — never touch real photos/clips!
+      const syntheticSpaces = new Set<string>();
+      for (const o of mediaObjects) {
+        if (o.bytes <= 100 && o.key.startsWith("spaces/")) {
+          const parts = o.key.split("/");
+          if (parts[1]) syntheticSpaces.add(parts[1]);
+        }
+      }
+      const targets = [
+        ...mediaObjects
+          .filter((o) => o.bytes <= 100 || o.key.startsWith("_probes/") || !dbStats.referencedR2Keys.includes(o.key))
+          .map((o) => ({ bucket: cfg.mediaBucket, key: o.key, bytes: o.bytes })),
+        ...backupObjects
+          .filter((o) => {
+            if (o.key.startsWith("_probes/")) return true;
+            const parts = o.key.split("/");
+            return parts[0] === "backups" && parts[1] ? syntheticSpaces.has(parts[1]) || o.bytes <= 2500 : false;
+          })
+          .map((o) => ({ bucket: cfg.backupsBucket, key: o.key, bytes: o.bytes })),
+      ];
+      for (const t of targets) {
+        await deleteR2Object({ bucket: t.bucket, objectKey: t.key, config: cfg });
+        deletedKeysCount++;
+        deletedBytes += t.bytes;
+      }
+    }
+
+    const [afterMedia, afterBackups] = args.cleanSyntheticTestObjects
+      ? await Promise.all([
+          listR2Objects({ bucket: cfg.mediaBucket, config: cfg }),
+          listR2Objects({ bucket: cfg.backupsBucket, config: cfg }),
+        ])
+      : [mediaObjects, backupObjects];
+
+    return {
+      mediaCount: afterMedia.length,
+      mediaTotalBytes: afterMedia.reduce((a, b) => a + b.bytes, 0),
+      realMediaCount: afterMedia.filter((o) => o.bytes > 100).length,
+      backupsCount: afterBackups.length,
+      backupsTotalBytes: afterBackups.reduce((a, b) => a + b.bytes, 0),
+      dbSpacesCount: dbStats.spacesCount,
+      deletedKeysCount,
+      deletedBytes,
+    };
+  },
+});
+
+export const countDbSpacesAndMedia = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const spaces = await ctx.db.query("spaces").take(20);
+    const profiles = await ctx.db.query("profiles").take(100);
+    const memories = await ctx.db.query("memories").take(500);
+    const clips = await ctx.db.query("clips").take(500);
+    const windows = await ctx.db.query("littleWindows").take(200);
+    const messages = await ctx.db.query("messages").take(500);
+    const referenced = new Set<string>();
+    for (const p of profiles) {
+      if (p.avatarR2Key) referenced.add(p.avatarR2Key);
+    }
+    for (const m of memories) {
+      if (m.r2Key) referenced.add(m.r2Key);
+      if (m.thumbR2Key) referenced.add(m.thumbR2Key);
+    }
+    for (const c of clips) {
+      if (c.r2Key) referenced.add(c.r2Key);
+      if (c.posterR2Key) referenced.add(c.posterR2Key);
+    }
+    for (const w of windows) {
+      if (w.r2Key) referenced.add(w.r2Key);
+      if (w.thumbR2Key) referenced.add(w.thumbR2Key);
+    }
+    for (const msg of messages) {
+      if (msg.r2Key) referenced.add(msg.r2Key);
+      if (msg.thumbR2Key) referenced.add(msg.thumbR2Key);
+    }
+    return {
+      spacesCount: spaces.length,
+      referencedR2Keys: [...referenced],
     };
   },
 });
