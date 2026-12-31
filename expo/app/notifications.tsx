@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { SkeletonShimmer } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
 import {
   AppBack,
@@ -68,10 +69,17 @@ export default function NotificationCentreScreen() {
       </View>
 
       {items.length === 0 ? (
-        <EmptyInvitation
-          title="All quiet"
-          message="Gentle updates from Days, Chat, Letters, and Memories appear here without shouting."
-        />
+        live.isLive && liveNotifications.status === "LoadingFirstPage" ? (
+          <View className="gap-3">
+            <SkeletonShimmer height={86} borderRadius={20} />
+            <SkeletonShimmer height={86} borderRadius={20} />
+          </View>
+        ) : (
+          <EmptyInvitation
+            title="All quiet"
+            message="Gentle updates from Days, Chat, Letters, and Memories appear here without shouting."
+          />
+        )
       ) : (
         <View className="gap-3">
           {items.map((item) => (

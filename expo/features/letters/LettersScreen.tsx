@@ -1,14 +1,12 @@
-import { usePaginatedQuery } from "convex/react";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useMemo, useState } from "react";
-import { LinearGradient } from "expo-linear-gradient";
 import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import Svg, { Circle, Defs, LinearGradient as SvgGradient, Path, Rect, Stop } from "react-native-svg";
 
-import { GlassPill, GlassSheet, SpringPressable } from "@/components/ui/LiquidGlass";
-import { api } from "@/convex/_generated/api";
+import { GlassPill, GlassSheet, SkeletonShimmer, SpringPressable } from "@/components/ui/LiquidGlass";
 import { type LetterItem } from "@/features/sample-data";
 import {
   EmptyInvitation,
@@ -21,7 +19,7 @@ import { useDemo } from "@/lib/demo-store";
 import { useEntrance } from "@/lib/motion";
 import { symbolProps } from "@/lib/symbols";
 import { tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
-import { useLiveUs } from "@/lib/useLiveUs";
+import { useLiveMedia, useLiveUs } from "@/lib/useLiveUs";
 
 type LetterBucket = "all" | "ready" | "sealed" | "opened" | "draft";
 
@@ -114,21 +112,16 @@ export function LettersScreen({ embedded = false }: { embedded?: boolean }) {
   const dark = useAppColorScheme() === "dark";
   const enter = useEntrance("letters");
   const live = useLiveUs();
+  const liveMedia = useLiveMedia();
   const isLive = live.isLive;
   const { state } = useDemo();
 
   const [bucket, setBucket] = useState<LetterBucket>("all");
 
-  const liveLettersPaginated = usePaginatedQuery(
-    api.letters.listLetters,
-    live.spaceId ? { spaceId: live.spaceId } : "skip",
-    { initialNumItems: 30 },
-  );
-
   const items = useMemo(() => {
     if (isLive) {
       const now = Date.now();
-      const mapped = liveLettersPaginated.results.map((l) => {
+      const mapped = liveMedia.letters.map((l) => {
         const isSealedFlag = "sealed" in l ? Boolean(l.sealed) : false;
         const readyToUnseal = l.status === "sealed" && l.unlockAt <= now;
         const uiStatus: LetterBucket = readyToUnseal ? "ready" : (l.status as LetterBucket);
@@ -165,7 +158,7 @@ export function LettersScreen({ embedded = false }: { embedded?: boolean }) {
     live.partnerName,
     live.selfName,
     live.userId,
-    liveLettersPaginated.results,
+    liveMedia.letters,
     state.letters,
   ]);
 
@@ -300,12 +293,19 @@ export function LettersScreen({ embedded = false }: { embedded?: boolean }) {
       </Animated.View>
 
       {items.length === 0 ? (
-        <EmptyInvitation
-          title="No letters on this shelf yet"
-          message="Write a note for tonight, a secret drop for a heavy day, or a time capsule for next year."
-          actionLabel="Write a letter"
-          onAction={() => router.push("/letters/compose")}
-        />
+        isLive && liveMedia.lettersStatus === "LoadingFirstPage" ? (
+          <View className="gap-3">
+            <SkeletonShimmer height={100} borderRadius={22} />
+            <SkeletonShimmer height={100} borderRadius={22} />
+          </View>
+        ) : (
+          <EmptyInvitation
+            title="No letters on this shelf yet"
+            message="Write a note for tonight, a secret drop for a heavy day, or a time capsule for next year."
+            actionLabel="Write a letter"
+            onAction={() => router.push("/letters/compose")}
+          />
+        )
       ) : (
         <View className="gap-3.5">
           <View className="flex-row items-center justify-between pt-1">

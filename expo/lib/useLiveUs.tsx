@@ -48,6 +48,33 @@ function useChatPaginatedQuery(spaceId: Id<"spaces"> | undefined) {
     { initialNumItems: 12 },
   );
 }
+function useClipsPaginatedQuery(spaceId: Id<"spaces"> | undefined) {
+  return usePaginatedQuery(
+    api.memories.listClips,
+    spaceId ? { spaceId } : "skip",
+    { initialNumItems: 20 },
+  );
+}
+function useMemoriesPaginatedQuery(spaceId: Id<"spaces"> | undefined) {
+  return usePaginatedQuery(
+    api.memories.listMemories,
+    spaceId ? { spaceId } : "skip",
+    { initialNumItems: 30 },
+  );
+}
+function useLettersPaginatedQuery(spaceId: Id<"spaces"> | undefined) {
+  return usePaginatedQuery(
+    api.letters.listLetters,
+    spaceId ? { spaceId } : "skip",
+    { initialNumItems: 30 },
+  );
+}
+function useDiaryUnifiedQuery(spaceId: Id<"spaces"> | undefined) {
+  return useQuery(
+    api.diary.listUnifiedDiary,
+    spaceId ? { spaceId, filterKind: "all" } : "skip",
+  );
+}
 
 export interface LiveSpaceContextValue {
   isConfigured: boolean;
@@ -142,6 +169,85 @@ const LiveChatContext = createContext<LiveChatContextValue>({
   loadMoreChat: () => {},
   chatStatus: "Exhausted",
 });
+
+export interface LiveMediaContextValue {
+  clips: ReturnType<typeof useClipsPaginatedQuery>["results"];
+  clipsStatus: ReturnType<typeof useClipsPaginatedQuery>["status"];
+  loadMoreClips: ReturnType<typeof useClipsPaginatedQuery>["loadMore"];
+  memories: ReturnType<typeof useMemoriesPaginatedQuery>["results"];
+  memoriesStatus: ReturnType<typeof useMemoriesPaginatedQuery>["status"];
+  loadMoreMemories: ReturnType<typeof useMemoriesPaginatedQuery>["loadMore"];
+  letters: ReturnType<typeof useLettersPaginatedQuery>["results"];
+  lettersStatus: ReturnType<typeof useLettersPaginatedQuery>["status"];
+  loadMoreLetters: ReturnType<typeof useLettersPaginatedQuery>["loadMore"];
+  diaryEntries: ReturnType<typeof useDiaryUnifiedQuery> | undefined;
+}
+
+const defaultLiveMediaValue: LiveMediaContextValue = {
+  clips: [],
+  clipsStatus: "Exhausted",
+  loadMoreClips: () => {},
+  memories: [],
+  memoriesStatus: "Exhausted",
+  loadMoreMemories: () => {},
+  letters: [],
+  lettersStatus: "Exhausted",
+  loadMoreLetters: () => {},
+  diaryEntries: undefined,
+};
+
+const LiveMediaContext = createContext<LiveMediaContextValue>(defaultLiveMediaValue);
+
+function LiveMediaBridge({
+  spaceId,
+  children,
+}: {
+  spaceId: Id<"spaces"> | undefined;
+  children: ReactNode;
+}) {
+  // Keep Clips, Memories, Letters, and Diary warm across navigation so Reels/Memories/Diary render at 0ms.
+  const clipsPaginated = useClipsPaginatedQuery(spaceId);
+  const memoriesPaginated = useMemoriesPaginatedQuery(spaceId);
+  const lettersPaginated = useLettersPaginatedQuery(spaceId);
+  const diaryEntries = useDiaryUnifiedQuery(spaceId);
+
+  const warmMediaKeys = useMemo(() => {
+    if (!spaceId) return [];
+    return [
+      ...clipsPaginated.results.slice(0, 8).flatMap((c) => [c.posterR2Key, c.r2Key]),
+      ...memoriesPaginated.results.slice(0, 12).flatMap((m) => [m.thumbR2Key, m.r2Key]),
+    ];
+  }, [clipsPaginated.results, memoriesPaginated.results, spaceId]);
+  useR2Urls(spaceId, warmMediaKeys);
+
+  const value = useMemo<LiveMediaContextValue>(
+    () => ({
+      clips: clipsPaginated.results,
+      clipsStatus: clipsPaginated.status,
+      loadMoreClips: clipsPaginated.loadMore,
+      memories: memoriesPaginated.results,
+      memoriesStatus: memoriesPaginated.status,
+      loadMoreMemories: memoriesPaginated.loadMore,
+      letters: lettersPaginated.results,
+      lettersStatus: lettersPaginated.status,
+      loadMoreLetters: lettersPaginated.loadMore,
+      diaryEntries,
+    }),
+    [
+      clipsPaginated.loadMore,
+      clipsPaginated.results,
+      clipsPaginated.status,
+      diaryEntries,
+      lettersPaginated.loadMore,
+      lettersPaginated.results,
+      lettersPaginated.status,
+      memoriesPaginated.loadMore,
+      memoriesPaginated.results,
+      memoriesPaginated.status,
+    ],
+  );
+  return <LiveMediaContext.Provider value={value}>{children}</LiveMediaContext.Provider>;
+}
 
 function LiveChatBridge({
   spaceId,
@@ -413,7 +519,9 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
 
   return (
     <LiveSpaceContext.Provider value={value}>
-      <LiveChatBridge spaceId={spaceId}>{children}</LiveChatBridge>
+      <LiveMediaBridge spaceId={spaceId}>
+        <LiveChatBridge spaceId={spaceId}>{children}</LiveChatBridge>
+      </LiveMediaBridge>
     </LiveSpaceContext.Provider>
   );
 }
@@ -424,4 +532,8 @@ export function useLiveUs(): LiveSpaceContextValue {
 
 export function useLiveChat(): LiveChatContextValue {
   return useContext(LiveChatContext);
+}
+
+export function useLiveMedia(): LiveMediaContextValue {
+  return useContext(LiveMediaContext);
 }

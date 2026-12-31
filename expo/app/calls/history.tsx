@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { Pressable, Text, View } from "react-native";
 
+import { SkeletonShimmer } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
 import {
   AppBack,
@@ -76,12 +77,19 @@ export default function CallHistoryScreen() {
       ) : null}
 
       {items.length === 0 ? (
-        <EmptyInvitation
-          title="No calls yet"
-          message="Start a private audio or video call from the Chat header anytime."
-          actionLabel="Open Chat"
-          onAction={() => router.replace("/(tabs)/chat")}
-        />
+        live.isLive && liveCalls.status === "LoadingFirstPage" ? (
+          <View className="gap-3">
+            <SkeletonShimmer height={80} borderRadius={20} />
+            <SkeletonShimmer height={80} borderRadius={20} />
+          </View>
+        ) : (
+          <EmptyInvitation
+            title="No calls yet"
+            message="Start a private audio or video call from the Chat header anytime."
+            actionLabel="Open Chat"
+            onAction={() => router.replace("/(tabs)/chat")}
+          />
+        )
       ) : (
         <View className="gap-3">
           {items.map((item) => (

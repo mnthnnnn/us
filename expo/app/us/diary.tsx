@@ -8,7 +8,7 @@ import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DateSelectField } from "@/components/ui/DateSelectField";
-import { DuskPhotoFrame, GlassPill, GlassSheet } from "@/components/ui/LiquidGlass";
+import { DuskPhotoFrame, GlassPill, GlassSheet, SkeletonShimmer } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { computeDaysCounter } from "@/convex/lib/daysCounter";
@@ -34,7 +34,7 @@ import {
 import { playSoundCue } from "@/lib/sound";
 import { symbolProps } from "@/lib/symbols";
 import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
-import { useLiveUs } from "@/lib/useLiveUs";
+import { useLiveMedia, useLiveUs } from "@/lib/useLiveUs";
 import { useR2Urls } from "@/lib/useR2Urls";
 
 const DIARY_CHIPS = [
@@ -157,6 +157,7 @@ export default function OurDiaryScreen() {
   const dark = useAppColorScheme() === "dark";
   const insets = useSafeAreaInsets();
   const live = useLiveUs();
+  const liveMedia = useLiveMedia();
   const isLive = live.isLive;
   const { state, addMemory } = useDemo();
   const uploader = useR2UploadClient(live.spaceId);
@@ -236,9 +237,10 @@ export default function OurDiaryScreen() {
     };
   }, []);
 
-  const liveEntries = useQuery(
+  const usingWarmDiary = filterKind === "all" && selectedMonth === "all";
+  const filteredDiaryEntries = useQuery(
     api.diary.listUnifiedDiary,
-    isLive && live.spaceId
+    isLive && live.spaceId && !usingWarmDiary
       ? {
           spaceId: live.spaceId,
           filterKind,
@@ -246,6 +248,7 @@ export default function OurDiaryScreen() {
         }
       : "skip",
   );
+  const liveEntries = usingWarmDiary ? liveMedia.diaryEntries : filteredDiaryEntries;
   const addDiaryLive = useMutation(api.diary.addDiaryEntry);
   const addClipLive = useMutation(api.memories.addClip);
   const updateDiaryLive = useMutation(api.diary.updateDiaryEntry);
@@ -1033,12 +1036,19 @@ export default function OurDiaryScreen() {
 
       {/* Daily Cream-Paper Pages */}
       {dayPages.length === 0 ? (
-        <EmptyInvitation
-          title="No moments match yet"
-          message="Clear the search filter or add a fresh photo, voice note, or quiet thought to today's page."
-          actionLabel="Add to Diary"
-          onAction={() => openCompose("photo")}
-        />
+        isLive && liveEntries === undefined ? (
+          <View className="gap-4">
+            <SkeletonShimmer height={180} borderRadius={26} />
+            <SkeletonShimmer height={180} borderRadius={26} />
+          </View>
+        ) : (
+          <EmptyInvitation
+            title="No moments match yet"
+            message="Clear the search filter or add a fresh photo, voice note, or quiet thought to today's page."
+            actionLabel="Add to Diary"
+            onAction={() => openCompose("photo")}
+          />
+        )
       ) : (
         <View className="gap-6">
           {dayPages.map(([dateIso, items]) => {

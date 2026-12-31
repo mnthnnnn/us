@@ -2,6 +2,7 @@ import { useQuery } from "convex/react";
 import { useRouter } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 
+import { SkeletonShimmer } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
 import {
   AppBack,
@@ -57,12 +58,19 @@ export default function PinnedMessagesScreen() {
       />
 
       {pinned.length === 0 ? (
-        <EmptyInvitation
-          title="Nothing pinned yet"
-          message="Long-press any message or card in Chat to pin it here."
-          actionLabel="Back to Chat"
-          onAction={() => router.back()}
-        />
+        live.isLive && livePinned === undefined ? (
+          <View className="gap-3">
+            <SkeletonShimmer height={88} borderRadius={20} />
+            <SkeletonShimmer height={88} borderRadius={20} />
+          </View>
+        ) : (
+          <EmptyInvitation
+            title="Nothing pinned yet"
+            message="Long-press any message or card in Chat to pin it here."
+            actionLabel="Back to Chat"
+            onAction={() => router.back()}
+          />
+        )
       ) : (
         <View className="gap-3">
           {pinned.map((msg) => (

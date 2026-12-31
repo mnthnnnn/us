@@ -1,4 +1,4 @@
-import { useMutation, usePaginatedQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -21,6 +21,7 @@ import {
   GlassPill,
   GlassSheet,
   HeartBurstOverlay,
+  SkeletonShimmer,
 } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -41,7 +42,7 @@ import { heartBurstHaptic, impact, success, tick } from "@/lib/haptics";
 import { playSoundCue } from "@/lib/sound";
 import { symbolProps } from "@/lib/symbols";
 import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
-import { useLiveUs } from "@/lib/useLiveUs";
+import { useLiveMedia, useLiveUs } from "@/lib/useLiveUs";
 import { useR2Urls } from "@/lib/useR2Urls";
 
 function WebClipVideo({
@@ -195,21 +196,18 @@ export default function ClipsFeedScreen() {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const live = useLiveUs();
+  const liveMedia = useLiveMedia();
   const isLive = live.isLive;
   const localManifest = useLocalPreviewManifest();
   const { state, reactToMemory, addClipComment, toggleMemoryFavourite, sendChatMessage } =
     useDemo();
 
-  const liveClipsPaginated = usePaginatedQuery(
-    api.memories.listClips,
-    live.spaceId ? { spaceId: live.spaceId } : "skip",
-    { initialNumItems: 20 },
-  );
-  const liveMemoriesPaginated = usePaginatedQuery(
-    api.memories.listMemories,
-    live.spaceId ? { spaceId: live.spaceId } : "skip",
-    { initialNumItems: 30 },
-  );
+  const liveClipsResults = liveMedia.clips;
+  const liveMemoriesResults = liveMedia.memories;
+  const isLoadingReels =
+    isLive &&
+    (liveMedia.clipsStatus === "LoadingFirstPage" ||
+      liveMedia.memoriesStatus === "LoadingFirstPage");
   const addClipCommentLive = useMutation(api.memories.addClipComment);
   const addMemoryNoteLive = useMutation(api.memories.addMemoryNote);
   const toggleMemoryFavLive = useMutation(api.memories.toggleMemoryFavourite);
@@ -222,11 +220,11 @@ export default function ClipsFeedScreen() {
       () =>
         isLive
           ? [
-              ...liveClipsPaginated.results.flatMap((c) => [c.posterR2Key, c.r2Key]),
-              ...liveMemoriesPaginated.results.flatMap((m) => [m.thumbR2Key, m.r2Key]),
+              ...liveClipsResults.flatMap((c) => [c.posterR2Key, c.r2Key]),
+              ...liveMemoriesResults.flatMap((m) => [m.thumbR2Key, m.r2Key]),
             ]
           : [],
-      [isLive, liveClipsPaginated.results, liveMemoriesPaginated.results],
+      [isLive, liveClipsResults, liveMemoriesResults],
     ),
   );
 
@@ -247,10 +245,10 @@ export default function ClipsFeedScreen() {
 
   const clipsList = useMemo(() => {
     if (isLive) {
-      const clipPosterKeys = new Set(liveClipsPaginated.results.map((c) => c.posterR2Key));
-      const clipVideoKeys = new Set(liveClipsPaginated.results.map((c) => c.r2Key));
+      const clipPosterKeys = new Set(liveClipsResults.map((c) => c.posterR2Key));
+      const clipVideoKeys = new Set(liveClipsResults.map((c) => c.r2Key));
 
-      const videoItems = liveClipsPaginated.results.map((c) => {
+      const videoItems = liveClipsResults.map((c) => {
         const sizeMb =
           c.bytes >= 1024 * 1024
             ? `${(c.bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -289,7 +287,7 @@ export default function ClipsFeedScreen() {
         };
       });
 
-      const photoItems = liveMemoriesPaginated.results
+      const photoItems = liveMemoriesResults
         .filter((m) => {
           if (m.kind === "clip") {
             // Skip duplicate poster rows already represented by liveClips, but keep standalone orphaned cards deletable.
@@ -394,8 +392,8 @@ export default function ClipsFeedScreen() {
     live.partnerName,
     live.selfName,
     live.userId,
-    liveClipsPaginated.results,
-    liveMemoriesPaginated.results,
+    liveClipsResults,
+    liveMemoriesResults,
     localManifest,
     signedUrls,
     state.memories,
@@ -404,6 +402,17 @@ export default function ClipsFeedScreen() {
   const pageHeight = Math.max(540, windowHeight);
 
   if (clipsList.length === 0) {
+    if (isLoadingReels) {
+      return (
+        <View className="flex-1 justify-between bg-[#160A1E] px-5" style={{ paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 }}>
+          <AppBack />
+          <View className="gap-3 pb-4">
+            <SkeletonShimmer height={28} borderRadius={14} />
+            <SkeletonShimmer height={18} borderRadius={10} />
+          </View>
+        </View>
+      );
+    }
     return (
       <View className="flex-1 bg-background px-5" style={{ paddingTop: insets.top + 16 }}>
         <AppBack />

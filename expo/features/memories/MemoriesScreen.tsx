@@ -15,6 +15,7 @@ import {
   GlassPill,
   GlassSheet,
   HeartBurstOverlay,
+  SkeletonShimmer,
   SpringPressable,
 } from "@/components/ui/LiquidGlass";
 import { NotificationPopover } from "@/components/ui/NotificationPopover";
@@ -41,7 +42,7 @@ import { useEntrance } from "@/lib/motion";
 import { playSoundCue } from "@/lib/sound";
 import { symbolProps } from "@/lib/symbols";
 import { gradients, tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
-import { useLiveUs } from "@/lib/useLiveUs";
+import { useLiveMedia, useLiveUs } from "@/lib/useLiveUs";
 import { useR2Urls } from "@/lib/useR2Urls";
 
 type MemoryFilter = "timeline" | "collections" | "favourites" | "on_this_day";
@@ -67,6 +68,7 @@ export function MemoriesScreen() {
   const insets = useSafeAreaInsets();
   const enter = useEntrance("memories");
   const live = useLiveUs();
+  const liveMedia = useLiveMedia();
   const isLive = live.isLive;
   const localManifest = useLocalPreviewManifest();
   const { state, toggleMemoryFavourite, reactToMemory, addMemoryNote, sendChatMessage } = useDemo();
@@ -83,9 +85,10 @@ export function MemoriesScreen() {
   const [notifOpen, setNotifOpen] = useState(false);
   const lastTapRef = useRef(0);
 
-  const liveMemoriesPaginated = usePaginatedQuery(
+  const usingWarmAll = filter === "timeline" && !selectedLiveCollectionId;
+  const filteredMemoriesPaginated = usePaginatedQuery(
     api.memories.listMemories,
-    live.spaceId
+    live.spaceId && !usingWarmAll
       ? {
           spaceId: live.spaceId,
           favouritesOnly: filter === "favourites" ? true : undefined,
@@ -95,6 +98,8 @@ export function MemoriesScreen() {
       : "skip",
     { initialNumItems: 30 },
   );
+  const activeMemoriesResults = usingWarmAll ? liveMedia.memories : filteredMemoriesPaginated.results;
+  const activeMemoriesStatus = usingWarmAll ? liveMedia.memoriesStatus : filteredMemoriesPaginated.status;
   const monthDayKey = useMemo(() => new Date().toISOString().slice(5, 10), []);
   const liveOnThisDay = useQuery(
     api.memories.listOnThisDay,
@@ -107,11 +112,7 @@ export function MemoriesScreen() {
     live.spaceId ? { spaceId: live.spaceId } : "skip",
   );
 
-  const liveClipsPaginated = usePaginatedQuery(
-    api.memories.listClips,
-    live.spaceId ? { spaceId: live.spaceId } : "skip",
-    { initialNumItems: 10 },
-  );
+  const liveClipsPaginated = { results: liveMedia.clips };
   const toggleFavLive = useMutation(api.memories.toggleMemoryFavourite);
   const reactLive = useMutation(api.memories.toggleMemoryReaction);
   const addNoteLive = useMutation(api.memories.addMemoryNote);
@@ -149,9 +150,13 @@ export function MemoriesScreen() {
   }, [isLive, live.homeSummary?.tabBadges?.memories, live.spaceId, markTabViewed]);
 
   const rawLiveList = useMemo(
-    () => (filter === "on_this_day" ? liveOnThisDay ?? [] : liveMemoriesPaginated.results),
-    [filter, liveMemoriesPaginated.results, liveOnThisDay],
+    () => (filter === "on_this_day" ? liveOnThisDay ?? [] : activeMemoriesResults),
+    [activeMemoriesResults, filter, liveOnThisDay],
   );
+  const memoriesStillLoading =
+    filter === "on_this_day"
+      ? liveOnThisDay === undefined
+      : activeMemoriesStatus === "LoadingFirstPage";
   const liveList = useMemo(
     () =>
       selectedTag
@@ -315,7 +320,12 @@ export function MemoriesScreen() {
 
       {isLive ? (
         filter === "collections" && !selectedLiveCollectionId ? (
-          (liveCollections ?? []).length === 0 ? (
+          liveCollections === undefined ? (
+            <View className="gap-3">
+              <SkeletonShimmer height={96} borderRadius={22} />
+              <SkeletonShimmer height={96} borderRadius={22} />
+            </View>
+          ) : liveCollections.length === 0 ? (
             <EmptyInvitation
               title="No shelves yet"
               message="Group ordinary Tuesdays, trips, or small moments into quiet shelves."
@@ -365,12 +375,19 @@ export function MemoriesScreen() {
             ) : null}
 
             {liveList.length === 0 ? (
-              <EmptyInvitation
-                title="Nothing on this shelf yet"
-                message="Add a photo, short clip, or shared link card from today."
-                actionLabel="Add a memory"
-                onAction={() => router.push("/memories/add")}
-              />
+              memoriesStillLoading ? (
+                <View className="gap-4">
+                  <SkeletonShimmer height={240} borderRadius={24} />
+                  <SkeletonShimmer height={240} borderRadius={24} />
+                </View>
+              ) : (
+                <EmptyInvitation
+                  title="Nothing on this shelf yet"
+                  message="Add a photo, short clip, or shared link card from today."
+                  actionLabel="Add a memory"
+                  onAction={() => router.push("/memories/add")}
+                />
+              )
             ) : (
               <View className="gap-4">
                 {liveList.map((item, idx) => {
@@ -695,10 +712,14 @@ export function MemoriesScreen() {
                     </ExpandCard>
                   );
                 })}
-                {filter !== "on_this_day" && liveMemoriesPaginated.status === "CanLoadMore" ? (
+                {filter !== "on_this_day" && activeMemoriesStatus === "CanLoadMore" ? (
                   <QuietAction
                     label="Load earlier memories"
-                    onPress={() => liveMemoriesPaginated.loadMore(20)}
+                    onPress={() =>
+                      usingWarmAll
+                        ? liveMedia.loadMoreMemories(20)
+                        : filteredMemoriesPaginated.loadMore(20)
+                    }
                   />
                 ) : null}
               </View>
