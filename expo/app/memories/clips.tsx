@@ -607,7 +607,7 @@ export default function ClipsFeedScreen() {
                 pointerEvents="none"
                 colors={[...gradients.scrimBottom]}
                 locations={[0, 0.45, 1]}
-                style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 280, zIndex: 2 }}
+                style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 220, zIndex: 2 }}
               />
 
               <View pointerEvents="none" style={{ position: "absolute", inset: 0, zIndex: 3 }}>
@@ -616,35 +616,46 @@ export default function ClipsFeedScreen() {
 
               <View
                 pointerEvents="box-none"
-                className="relative z-10 px-5 pt-16"
-                style={{ paddingBottom: Platform.OS === "web" ? Math.max(76, insets.bottom + 64) : Math.max(30, insets.bottom + 18) }}
+                className="relative z-10 px-4"
+                style={{
+                  paddingBottom:
+                    Platform.OS === "web"
+                      ? Math.max(26, insets.bottom + 16)
+                      : Math.max(22, insets.bottom + 14),
+                }}
               >
-                <View className="mb-3 self-start flex-row items-center gap-2 rounded-full bg-black/55 px-3 py-1.5">
-                  <View
-                    className="h-5 w-5 items-center justify-center rounded-full"
-                    style={{ backgroundColor: colors.rose }}
-                  >
-                    <Text className="text-[10px] font-bold text-white">
-                      {item.addedBy.slice(0, 1).toUpperCase()}
-                    </Text>
-                  </View>
-                  <Text className="text-[12px] font-semibold text-[#FFF8F0]">
-                    Uploaded by {item.addedBy}
-                    {item.sizeLabel ? ` · ${item.sizeLabel}` : ""}
-                  </Text>
-                </View>
-                <View className="flex-row items-end justify-between gap-4">
-                  <View className="flex-1 gap-1.5">
-                    <Text className="text-[11px] font-semibold tracking-[1.4px] text-marigold" style={tabularNums}>
-                      {item.addedBy.toUpperCase()} · {item.dateLabel.toUpperCase()} ·{" "}
-                      {item.durationLabel ?? "0:12"}
-                    </Text>
-                    <Text className="font-display text-[25px] leading-8 text-[#FFF8F0]">
+                <View className="flex-row items-end justify-between gap-3">
+                  <View className="flex-1 gap-1.5 pb-0.5">
+                    <View className="flex-row items-center gap-2">
+                      <View
+                        className="h-6 w-6 items-center justify-center rounded-full"
+                        style={{ backgroundColor: colors.rose }}
+                      >
+                        <Text className="text-[11px] font-bold text-white">
+                          {item.addedBy.slice(0, 1).toUpperCase()}
+                        </Text>
+                      </View>
+                      <Text className="text-[13px] font-semibold text-[#FFF8F0]">
+                        {item.addedBy}
+                      </Text>
+                      <Text
+                        className="text-[11px] font-medium text-[#FFDCA8]"
+                        style={tabularNums}
+                      >
+                        · {item.dateLabel} · {item.durationLabel ?? "Photo"}
+                        {item.sizeLabel ? ` · ${item.sizeLabel}` : ""}
+                      </Text>
+                    </View>
+                    <Text className="font-display text-[22px] leading-7 text-[#FFF8F0]" numberOfLines={2}>
                       {item.title}
                     </Text>
-                    <Text className="text-[15px] leading-6 text-[#FFF8F0]/85">{item.caption}</Text>
+                    {item.caption && item.caption !== item.title ? (
+                      <Text className="text-[14px] leading-5 text-[#FFF8F0]/85" numberOfLines={2}>
+                        {item.caption}
+                      </Text>
+                    ) : null}
                     {!item.isLiveItem ? (
-                      <View className="pt-2">
+                      <View className="pt-1.5">
                         <WarmReactionBar
                           selected={item.reaction}
                           onSelect={(r) => reactToMemory(item.id, r)}
