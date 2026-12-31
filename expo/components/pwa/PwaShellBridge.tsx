@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { usePathname, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { showIncomingTopAlert } from "@/components/ui/IncomingAlertBanner";
 import { GlassSheet, setAtmosphereRuntime, type MoodWeatherKind } from "@/components/ui/LiquidGlass";
@@ -30,6 +31,7 @@ type SwEnv = {
 export function PwaShellBridge() {
   const router = useRouter();
   const pathname = usePathname();
+  const insets = useSafeAreaInsets();
   const live = useLiveUs();
   const [waitingWorker, setWaitingWorker] = useState<{ postMessage: (msg: unknown) => void } | null>(
     null,
@@ -247,7 +249,10 @@ export function PwaShellBridge() {
   if (Platform.OS !== "web" || !waitingWorker || dismissed) return null;
 
   return (
-    <View pointerEvents="box-none" className="absolute left-4 right-4 top-3 z-50 items-center">
+    <View
+      pointerEvents="box-none"
+      style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(98, 92 + insets.bottom), zIndex: 50, alignItems: "center" }}
+    >
       <GlassSheet
         variant="elevated"
         className="w-full max-w-[440px] flex-row items-center justify-between px-4 py-2.5"
