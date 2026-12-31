@@ -4,4 +4,5 @@ import { MaterialHeader } from "./MaterialHeader";
 
 export const platformStackOptions: NativeStackNavigationOptions = {
   header: (props) => <MaterialHeader {...props} />,
+  animation: "slide_from_right",
 };

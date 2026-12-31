@@ -8,8 +8,8 @@ import { Platform } from "react-native";
 export const platformStackOptions: NativeStackNavigationOptions =
   Platform.OS === "web"
     ? {
-        animation: "fade",
-        animationDuration: 200,
+        animation: "slide_from_right",
+        animationDuration: 260,
       }
     : {
         animation: "default",

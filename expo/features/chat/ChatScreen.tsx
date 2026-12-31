@@ -24,7 +24,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  type TextInput,
+  TextInput,
   View,
 } from "react-native";
 import Animated, {
@@ -551,7 +551,7 @@ const ChatComposer = memo(function ChatComposer({
   const colors = useThemeColors();
   const [text, setText] = useState("");
   const [showEmojiTray, setShowEmojiTray] = useState(false);
-  const [composerHeight, setComposerHeight] = useState(42);
+  const [composerHeight, setComposerHeight] = useState(38);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -563,12 +563,12 @@ const ChatComposer = memo(function ChatComposer({
   useEffect(() => {
     if (!seedText) return;
     setText(seedText.value);
-    if (!seedText.value) setComposerHeight(42);
+    if (!seedText.value) setComposerHeight(38);
   }, [seedText]);
 
   const handleChangeText = (next: string) => {
     setText(next);
-    if (!next) setComposerHeight(42);
+    if (!next) setComposerHeight(38);
     onTypingSignal(next.trim().length > 0);
   };
 
@@ -587,7 +587,7 @@ const ChatComposer = memo(function ChatComposer({
     if (!trimmed) return;
     // Clear input & notify parent in the exact same React batch for 0ms perceived latency.
     setText("");
-    setComposerHeight(42);
+    setComposerHeight(38);
     setShowEmojiTray(false);
     onTypingSignal(false);
     onSubmitText(trimmed);
@@ -740,7 +740,7 @@ const ChatComposer = memo(function ChatComposer({
           <View className="flex-row items-end gap-2">
             <GlassIconButton
               icon="plus"
-              size={42}
+              size={40}
               keepInputFocus
               accessibilityLabel="Attach media or card"
               onPress={() => {
@@ -751,24 +751,32 @@ const ChatComposer = memo(function ChatComposer({
             />
 
             <View
-              className="flex-1 flex-row items-end rounded-[24px] pr-1.5"
+              className="flex-1 flex-row items-end rounded-[21px] pr-1"
               style={{
+                minHeight: 40,
                 backgroundColor: dark ? "rgba(255, 255, 255, 0.08)" : "rgba(255, 255, 255, 0.90)",
                 borderWidth: 1,
                 borderColor: dark ? "rgba(255, 255, 255, 0.16)" : "rgba(255, 255, 255, 0.98)",
               }}
             >
-              <SoftInput
+              <TextInput
                 ref={inputRef}
                 value={text}
                 onChangeText={handleChangeText}
                 multiline
+                numberOfLines={text.length === 0 ? 1 : undefined}
                 maxLength={4000}
+                placeholderTextColor={colors.mutedForeground}
                 selectionColor={colors.rose}
                 cursorColor={colors.rose}
                 textAlignVertical="center"
                 onContentSizeChange={(e) => {
-                  const nextH = Math.min(112, Math.max(42, Math.round(e.nativeEvent.contentSize.height + 14)));
+                  if (text.length === 0) {
+                    if (composerHeight !== 38) setComposerHeight(38);
+                    return;
+                  }
+                  const rawH = Math.round(e.nativeEvent.contentSize.height + 10);
+                  const nextH = Math.min(100, Math.max(38, rawH));
                   if (Math.abs(nextH - composerHeight) > 2) setComposerHeight(nextH);
                 }}
                 onFocus={() => {
@@ -785,16 +793,21 @@ const ChatComposer = memo(function ChatComposer({
                   }, 220);
                 }}
                 placeholder={`Message ${partnerName}...`}
-                className="flex-1 bg-transparent px-3.5 py-2.5 text-[15.5px] leading-[21px]"
+                className="flex-1 text-[15px] text-foreground"
                 style={{
-                  minHeight: 42,
-                  height: composerHeight,
-                  maxHeight: 112,
-                  backgroundColor: "transparent",
-                  borderWidth: 0,
-                  shadowOpacity: 0,
+                  minHeight: 38,
+                  height: text.length === 0 ? 38 : composerHeight,
+                  maxHeight: 100,
+                  paddingTop: 8,
+                  paddingBottom: 8,
+                  paddingLeft: 14,
+                  paddingRight: 4,
+                  lineHeight: 21,
+                  ...(Platform.OS === "web"
+                    ? ({ outlineStyle: "none", resize: "none", overflowY: "auto" } as object)
+                    : null),
                 }}
-                onSubmitEditing={Platform.OS === "web" ? undefined : undefined}
+                {...(Platform.OS === "web" ? ({ rows: 1 } as object) : null)}
               />
               <Pressable
                 accessibilityRole="button"
@@ -804,11 +817,11 @@ const ChatComposer = memo(function ChatComposer({
                   tick();
                   setShowEmojiTray((v) => !v);
                 }}
-                className="mb-1 h-[34px] w-[34px] items-center justify-center rounded-full active:opacity-75"
+                className="mb-[3px] h-[34px] w-[34px] items-center justify-center rounded-full active:opacity-75"
               >
                 <SymbolView
                   {...symbolProps(showEmojiTray ? "keyboard" : "face.smiling")}
-                  size={19}
+                  size={18}
                   tintColor={showEmojiTray ? colors.rose : colors.mutedForeground}
                 />
               </Pressable>
@@ -817,7 +830,7 @@ const ChatComposer = memo(function ChatComposer({
             {text.trim() ? (
               <GlassIconButton
                 icon="paperplane.fill"
-                size={42}
+                size={40}
                 prominent
                 keepInputFocus
                 accessibilityLabel="Send message"
@@ -826,7 +839,7 @@ const ChatComposer = memo(function ChatComposer({
             ) : (
               <GlassIconButton
                 icon="mic.fill"
-                size={42}
+                size={40}
                 prominent
                 keepInputFocus
                 accessibilityLabel="Record voice note"
@@ -932,6 +945,7 @@ export function ChatScreen() {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [webViewportHeight, setWebViewportHeight] = useState<number | null>(null);
+  const [webViewportOffsetTop, setWebViewportOffsetTop] = useState(0);
   const [rootLayoutHeight, setRootLayoutHeight] = useState(0);
   const idleRootHeightRef = useRef(0);
   const [composerFocused, setComposerFocused] = useState(false);
@@ -970,6 +984,7 @@ export function ChatScreen() {
         const shrunk = webWin.innerHeight - vv.height > 110;
         setKeyboardOpen(shrunk);
         setWebViewportHeight(shrunk ? Math.round(vv.height) : null);
+        setWebViewportOffsetTop(shrunk ? Math.max(0, Math.round(vv.offsetTop ?? 0)) : 0);
         if (shrunk) {
           webWin.scrollTo?.(0, 0);
           setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
@@ -1877,7 +1892,9 @@ export function ChatScreen() {
 
   const topPad = Platform.OS === "ios" ? Math.max(12, insets.top) : insets.top + 10;
   const bottomComposerPad = hideTabsNow
-    ? Math.max(10, insets.bottom + 6) + androidExtraKeyboardPad
+    ? Platform.OS === "web"
+      ? 6
+      : Math.max(8, insets.bottom) + androidExtraKeyboardPad
     : Platform.OS === "web"
       ? tabClearance + 6
       : 12;
@@ -1887,7 +1904,15 @@ export function ChatScreen() {
       className="flex-1 overflow-hidden bg-background"
       style={
         Platform.OS === "web" && webViewportHeight
-          ? { height: webViewportHeight, maxHeight: webViewportHeight }
+          ? ({
+              position: "fixed",
+              top: webViewportOffsetTop,
+              left: 0,
+              right: 0,
+              height: webViewportHeight,
+              maxHeight: webViewportHeight,
+              zIndex: 30,
+            } as object)
           : undefined
       }
       behavior={Platform.OS === "ios" ? "padding" : undefined}

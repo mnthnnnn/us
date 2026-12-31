@@ -300,9 +300,9 @@ export function UsCard({
     if (reduce) return {};
     return {
       transform: [
-        { perspective: 1000 },
-        { scale: 1 - hover.value * 0.014 },
-        { rotateX: `${hover.value * 1.6}deg` },
+        { perspective: 920 },
+        { scale: 1 - hover.value * 0.018 },
+        { rotateX: `${hover.value * 2.4}deg` },
       ],
     };
   });
@@ -492,18 +492,38 @@ export function ListRow({
 }) {
   const colors = useThemeColors();
   const dark = useAppColorScheme() === "dark";
+  const reduce = useReduceMotion();
+  const tilt = useSharedValue(0);
+  const row3dStyle = useAnimatedStyle(() => {
+    if (reduce) return {};
+    return {
+      transform: [
+        { perspective: 900 },
+        { scale: 1 - tilt.value * 0.018 },
+        { rotateX: `${tilt.value * 2.2}deg` },
+      ],
+    };
+  });
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() => {
-        tick();
-        onPress();
-      }}
-      className="min-h-[64px] flex-row items-center justify-between gap-3.5 rounded-[20px] px-3 py-3 active:scale-[0.985] active:opacity-80"
-      style={{
-        backgroundColor: "transparent",
-      }}
-    >
+    <Animated.View style={row3dStyle}>
+      <Pressable
+        accessibilityRole="button"
+        onPressIn={() => {
+          if (!reduce) tilt.value = withSpring(1, { dampingRatio: 0.85, duration: 120 });
+        }}
+        onPressOut={() => {
+          if (!reduce) tilt.value = withSpring(0, { dampingRatio: 0.84, duration: 220 });
+        }}
+        onPress={() => {
+          tick();
+          onPress();
+        }}
+        className="min-h-[64px] flex-row items-center justify-between gap-3.5 rounded-[20px] px-3 py-3 active:opacity-90"
+        style={{
+          backgroundColor: "transparent",
+        }}
+      >
       <View className="flex-1 flex-row items-center gap-3.5">
         {sfIcon ? (
           <View
@@ -574,7 +594,8 @@ export function ListRow({
           />
         </View>
       </View>
-    </Pressable>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -945,11 +966,12 @@ export function PaperPage({
   const reduce = useReduceMotion();
   const scrollDepthStyle = useAnimatedStyle(() => {
     if (reduce || !scroll) return {};
-    const clamped = Math.max(-24, Math.min(24, scrollY.value * 0.04));
+    const clamped = Math.max(-28, Math.min(28, scrollY.value * 0.045));
     return {
       transform: [
         { perspective: 1100 },
-        { translateY: -clamped * 0.15 },
+        { translateY: -clamped * 0.18 },
+        { rotateX: `${Math.min(1.4, Math.max(-1.4, scrollY.value * 0.002))}deg` },
       ],
     };
   });

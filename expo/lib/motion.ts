@@ -186,9 +186,9 @@ function markSeen(screen: string) {
   else AsyncStorage.setItem(SEEN_KEY, JSON.stringify(all)).catch(() => {});
 }
 
-const RISE = 20;
-const STAGGER = 45;
-const STAGGERED = 7;
+const RISE = 16;
+const STAGGER = 32;
+const STAGGERED = 5;
 
 function rise(delay: number): EntryExitAnimationFunction {
   return () => {
@@ -196,15 +196,15 @@ function rise(delay: number): EntryExitAnimationFunction {
     return {
       initialValues: {
         opacity: 0,
-        transform: [{ perspective: 950 }, { translateY: RISE }, { scale: 0.965 }, { rotateX: "5deg" }],
+        transform: [{ perspective: 900 }, { translateY: RISE }, { scale: 0.962 }, { rotateX: "4.5deg" }],
       },
       animations: {
-        opacity: withDelay(delay, withTiming(1, { duration: 150 })),
+        opacity: withDelay(delay, withTiming(1, { duration: 165 })),
         transform: [
-          { perspective: 950 },
-          { translateY: withDelay(delay, withSpring(0, { dampingRatio: 0.88, duration: tempo.screen })) },
-          { scale: withDelay(delay, withSpring(1, { dampingRatio: 0.88, duration: tempo.screen })) },
-          { rotateX: withDelay(delay, withSpring("0deg", { dampingRatio: 0.88, duration: tempo.screen })) },
+          { perspective: 900 },
+          { translateY: withDelay(delay, withSpring(0, { dampingRatio: 0.84, duration: 360 })) },
+          { scale: withDelay(delay, withSpring(1, { dampingRatio: 0.84, duration: 360 })) },
+          { rotateX: withDelay(delay, withSpring("0deg", { dampingRatio: 0.84, duration: 360 })) },
         ],
       },
     };
@@ -212,14 +212,13 @@ function rise(delay: number): EntryExitAnimationFunction {
 }
 
 /**
- * `entering={enter(i)}` for a screen's blocks in reading order: a rise on its first visit per install, nothing after,
- * under Reduce Motion, or before storage has answered.
+ * `entering={enter(i)}` for a screen's blocks in reading order: gives smooth 3D perspective entrance
+ * whenever switching menus/tabs (automatically disabled under OS Reduce Motion).
  */
 export function useEntrance(screen: string): (index?: number) => EntryExitAnimationFunction | undefined {
   const reduceMotion = useReduceMotion();
-  const [first] = useState(() => seenLoaded && !seenScreens.has(screen));
   useEffect(() => {
     if (seenLoaded) markSeen(screen);
   }, [screen]);
-  return (index = 0) => (first && !reduceMotion ? rise(Math.min(index, STAGGERED) * STAGGER) : undefined);
+  return (index = 0) => (!reduceMotion ? rise(Math.min(index, STAGGERED) * STAGGER) : undefined);
 }
