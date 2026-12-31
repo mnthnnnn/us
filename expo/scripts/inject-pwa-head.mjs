@@ -8,10 +8,10 @@ if (!fs.existsSync(distIndex)) {
 
 let html = fs.readFileSync(distIndex, "utf8");
 
-// Ensure viewport includes viewport-fit=cover so iOS standalone PWA extends smoothly under the Dynamic Island / notch.
+// Ensure viewport includes viewport-fit=cover & interactive-widget=resizes-content so iOS/Android PWA keeps top headers fixed when the keyboard opens.
 html = html.replace(
   /<meta\s+name="viewport"\s+content="[^"]*"\s*\/?>/i,
-  '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, shrink-to-fit=no" />',
+  '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, shrink-to-fit=no, interactive-widget=resizes-content" />',
 );
 
 html = html.replace(
@@ -31,6 +31,10 @@ const pwaHeadTags = `
   <link rel="apple-touch-startup-image" href="/splash/apple-splash.png" />
   <style id="us-pwa-reset">
     html, body, #root {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
       background-color: #FFF8F0;
       overscroll-behavior: none;
       -webkit-font-smoothing: antialiased;

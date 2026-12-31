@@ -949,6 +949,13 @@ export function ChatScreen() {
   const [rootLayoutHeight, setRootLayoutHeight] = useState(0);
   const idleRootHeightRef = useRef(0);
   const [composerFocused, setComposerFocused] = useState(false);
+  const composerFocusedRef = useRef(false);
+  composerFocusedRef.current = composerFocused;
+  const isFocusedRef = useRef(isFocused);
+  isFocusedRef.current = isFocused;
+  const idleWebHeightRef = useRef(0);
+  const lastWebWidthRef = useRef(0);
+  const syncWebViewportRef = useRef<(() => void) | null>(null);
   const [copiedToast, setCopiedToast] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const stickToBottomRef = useRef(true);
@@ -966,9 +973,28 @@ export function ChatScreen() {
       setKeyboardHeight(0);
     });
 
+    type WebElStyle = {
+      height: string;
+      maxHeight: string;
+      overflow: string;
+    };
+    type WebEl = {
+      style: WebElStyle;
+      clientHeight?: number;
+      scrollTop?: number;
+    };
+    type WebDoc = {
+      documentElement?: WebEl;
+      body?: WebEl;
+      getElementById?: (id: string) => WebEl | null;
+    };
     type WebWin = {
+      innerWidth: number;
       innerHeight: number;
+      scrollY?: number;
       scrollTo?: (x: number, y: number) => void;
+      addEventListener: (ev: string, cb: () => void) => void;
+      removeEventListener: (ev: string, cb: () => void) => void;
       visualViewport?: {
         height: number;
         offsetTop?: number;
@@ -976,26 +1002,76 @@ export function ChatScreen() {
         removeEventListener: (ev: string, cb: () => void) => void;
       };
     };
-    const webWin = (globalThis as unknown as { window?: WebWin }).window;
+
+    const g = globalThis as unknown as { window?: WebWin; document?: WebDoc };
+    const webWin = g.window;
+    const webDoc = g.document;
+
+    const applyWebRootHeight = (px: number | null) => {
+      if (!webDoc) return;
+      const targets = [webDoc.documentElement, webDoc.body, webDoc.getElementById?.("root") ?? undefined];
+      for (const el of targets) {
+        if (!el) continue;
+        el.style.height = px !== null ? `${px}px` : "";
+        el.style.maxHeight = px !== null ? `${px}px` : "";
+        el.style.overflow = px !== null ? "hidden" : "";
+        if (px !== null && typeof el.scrollTop === "number" && el.scrollTop !== 0) {
+          el.scrollTop = 0;
+        }
+      }
+    };
+
     let cleanVv: (() => void) | undefined;
     if (Platform.OS === "web" && webWin) {
       const checkViewport = () => {
         const vv = webWin.visualViewport;
-        if (!vv) return;
-        const shrunk = webWin.innerHeight - vv.height > 110;
+        const curVvH = Math.round(vv?.height ?? webWin.innerHeight);
+        const offsetTop = Math.max(0, Math.round(vv?.offsetTop ?? 0));
+        const innerH = Math.round(webWin.innerHeight || curVvH);
+        const clientH = Math.round(webDoc?.documentElement?.clientHeight ?? curVvH);
+
+        if (lastWebWidthRef.current !== webWin.innerWidth) {
+          lastWebWidthRef.current = webWin.innerWidth;
+          idleWebHeightRef.current = Math.max(curVvH, innerH, clientH);
+        } else if (!composerFocusedRef.current && offsetTop === 0) {
+          idleWebHeightRef.current = Math.max(idleWebHeightRef.current, curVvH, innerH, clientH);
+        }
+        const refH = Math.max(idleWebHeightRef.current, innerH, clientH);
+        const shrunk = refH - curVvH > 100;
+        const iosFocusedPan =
+          composerFocusedRef.current &&
+          webWin.innerWidth <= 900 &&
+          (curVvH < refH - 40 || offsetTop > 0 || (webWin.scrollY ?? 0) > 0);
+        const activeKeyboard = isFocusedRef.current && (shrunk || iosFocusedPan);
+
         setKeyboardOpen(shrunk);
-        setWebViewportHeight(shrunk ? Math.round(vv.height) : null);
-        setWebViewportOffsetTop(shrunk ? Math.max(0, Math.round(vv.offsetTop ?? 0)) : 0);
-        if (shrunk) {
+        if (activeKeyboard && curVvH > 120) {
           webWin.scrollTo?.(0, 0);
-          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+          applyWebRootHeight(curVvH);
+          setWebViewportHeight(curVvH);
+          setWebViewportOffsetTop(offsetTop);
+          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 40);
+        } else {
+          idleWebHeightRef.current = Math.max(idleWebHeightRef.current, curVvH, innerH);
+          applyWebRootHeight(null);
+          setWebViewportHeight(null);
+          setWebViewportOffsetTop(0);
         }
       };
+
+      syncWebViewportRef.current = checkViewport;
+      checkViewport();
       webWin.visualViewport?.addEventListener("resize", checkViewport);
       webWin.visualViewport?.addEventListener("scroll", checkViewport);
+      webWin.addEventListener("resize", checkViewport);
+      webWin.addEventListener("scroll", checkViewport);
       cleanVv = () => {
+        syncWebViewportRef.current = null;
+        applyWebRootHeight(null);
         webWin.visualViewport?.removeEventListener("resize", checkViewport);
         webWin.visualViewport?.removeEventListener("scroll", checkViewport);
+        webWin.removeEventListener("resize", checkViewport);
+        webWin.removeEventListener("scroll", checkViewport);
       };
     }
 
@@ -1005,6 +1081,21 @@ export function ChatScreen() {
       cleanVv?.();
     };
   }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || !isFocused) return;
+    syncWebViewportRef.current?.();
+    if (!composerFocused) return;
+    const delays = [24, 80, 160, 280, 420];
+    const timers = delays.map((ms) =>
+      setTimeout(() => {
+        syncWebViewportRef.current?.();
+      }, ms),
+    );
+    return () => {
+      for (const t of timers) clearTimeout(t);
+    };
+  }, [composerFocused, isFocused]);
 
   const hideTabsNow = isFocused && (keyboardOpen || composerFocused);
   useEffect(() => {
@@ -1902,23 +1993,32 @@ export function ChatScreen() {
       ? tabClearance + 6
       : 12;
 
+  const webFixed = Platform.OS === "web" && webViewportHeight !== null;
+  const RootShell = Platform.OS === "web" ? View : KeyboardAvoidingView;
+
   return (
-    <KeyboardAvoidingView
-      className="flex-1 overflow-hidden bg-background"
+    <RootShell
+      className={webFixed ? "overflow-hidden bg-background" : "flex-1 overflow-hidden bg-background"}
       style={
-        Platform.OS === "web" && webViewportHeight
+        webFixed
           ? ({
               position: "fixed",
               top: webViewportOffsetTop,
               left: 0,
               right: 0,
+              width: "100%",
               height: webViewportHeight,
               maxHeight: webViewportHeight,
-              zIndex: 30,
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+              zIndex: 60,
             } as object)
           : undefined
       }
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      {...(Platform.OS === "web"
+        ? {}
+        : { behavior: Platform.OS === "ios" ? "padding" : undefined })}
       onLayout={(e) => {
         const h = Math.round(e.nativeEvent.layout.height);
         setRootLayoutHeight(h);
@@ -1933,6 +2033,7 @@ export function ChatScreen() {
       <View
         className="px-4 pb-3"
         style={{
+          flexShrink: 0,
           paddingTop: topPad,
           backgroundColor: dark ? "rgba(32, 13, 42, 0.78)" : "rgba(255, 255, 255, 0.72)",
           borderBottomWidth: 1,
@@ -2068,6 +2169,7 @@ export function ChatScreen() {
       <ScrollView
         ref={scrollRef}
         className="flex-1"
+        style={{ flex: 1, minHeight: 0 }}
         contentContainerStyle={{
           flexGrow: 1,
           justifyContent: "flex-end",
@@ -2454,6 +2556,6 @@ export function ChatScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-    </KeyboardAvoidingView>
+    </RootShell>
   );
 }
