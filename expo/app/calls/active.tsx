@@ -19,6 +19,7 @@ import { getOrPrefetchIceServers } from "@/lib/calls/iceCache";
 import {
   createPeerSession,
   enableCameraOnPeer,
+  enforceLowLatencyAudioPlayout,
   isWebRtcAvailable,
   optimizeOpusLowLatencySdp,
   probeAudioPipelineHealth,
@@ -309,7 +310,7 @@ export default function ActiveCallScreen() {
     }
   }, [callId, getIceServers, isLive, live.spaceId, role, sendSignal]);
 
-  // Monitor live RTP audio flow so any silent drop or runaway jitter auto-heals immediately
+  // Monitor live RTP audio flow and reinforce 20ms playout target so NetEQ never drifts into progressive voice delay
   useEffect(() => {
     if (!isLive || !peerConnected || !pcReadySeq) return;
     lastAudioBytesRef.current = 0;
@@ -317,11 +318,12 @@ export default function ActiveCallScreen() {
     const id = setInterval(() => {
       const pc = pcRef.current;
       if (!pc || pc.signalingState === "closed") return;
+      enforceLowLatencyAudioPlayout(pc);
       void probeAudioPipelineHealth(pc).then((snap) => {
         if (!snap) return;
         const stalled =
           (snap.inboundBytes > 0 && snap.inboundBytes === lastAudioBytesRef.current) ||
-          (snap.avgJitterMs !== null && snap.avgJitterMs > 450);
+          (snap.avgJitterMs !== null && snap.avgJitterMs > 220);
         lastAudioBytesRef.current = snap.inboundBytes;
         if (stalled) {
           stalledAudioChecksRef.current += 1;
@@ -334,7 +336,7 @@ export default function ActiveCallScreen() {
           stalledAudioChecksRef.current = 0;
         }
       });
-    }, 3500);
+    }, 2500);
     return () => clearInterval(id);
   }, [isLive, pcReadySeq, peerConnected, triggerIceRestart]);
 

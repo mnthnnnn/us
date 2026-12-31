@@ -24,22 +24,23 @@ export function primeR2Url(objectKey: string | undefined | null, localUrl: strin
  * Resolves private R2 object keys into short-lived signed GET URLs in parallel batches (30/batch),
  * returning memory-cached hits synchronously on first render and prioritizing thumbnails before full images.
  */
+function readCachedUrls(keysList: string[]): Record<string, string> {
+  const now = Date.now();
+  const out: Record<string, string> = {};
+  for (const key of keysList) {
+    const hit = memoryUrlCache.get(key);
+    if (hit && hit.expiresAt > now) {
+      out[key] = hit.url;
+    }
+  }
+  return out;
+}
+
 export function useR2Urls(
   spaceId: Id<"spaces"> | undefined,
   keys: (string | undefined | null)[],
 ): Record<string, string> {
   const getSignedReadUrls = useAction(api.media.getSignedReadUrls);
-  const [resolved, setResolved] = useState<Record<string, string>>({});
-  const inFlightRef = useRef<Set<string>>(new Set());
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
   const rawSignature = keys.filter(Boolean).join("|");
 
   const uniqueKeys = useMemo(() => {
@@ -61,6 +62,18 @@ export function useR2Urls(
   }, [rawSignature]);
 
   const stableSignature = uniqueKeys.join("|");
+  const [resolved, setResolved] = useState<Record<string, string>>(() =>
+    readCachedUrls(uniqueKeys),
+  );
+  const inFlightRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!spaceId || !stableSignature) return;
@@ -70,7 +83,7 @@ export function useR2Urls(
     const missing: string[] = [];
     for (const key of keysList) {
       const hit = memoryUrlCache.get(key);
-      if (hit && hit.expiresAt - 30_000 > now) continue;
+      if (hit && hit.expiresAt - 60_000 > now) continue;
       if (!inFlightRef.current.has(key)) {
         missing.push(key);
       }
@@ -88,9 +101,16 @@ export function useR2Urls(
       getSignedReadUrls({ spaceId, objectKeys: batch })
         .then((map) => {
           const fresh: Record<string, string> = {};
+          const cacheNow = Date.now();
           for (const [k, v] of Object.entries(map)) {
-            memoryUrlCache.set(k, v);
-            fresh[k] = v.url;
+            const existing = memoryUrlCache.get(k);
+            // Keep existing valid URL string stable (> 60s left) so expo-image never re-downloads & flickers PFPs.
+            if (existing && existing.expiresAt - 60_000 > cacheNow) {
+              fresh[k] = existing.url;
+            } else {
+              memoryUrlCache.set(k, v);
+              fresh[k] = v.url;
+            }
           }
           if (mountedRef.current && Object.keys(fresh).length > 0) {
             setResolved((prev) => ({ ...prev, ...fresh }));
@@ -109,7 +129,7 @@ export function useR2Urls(
     const out: Record<string, string> = { ...resolved };
     for (const key of stableSignature.split("|")) {
       const hit = memoryUrlCache.get(key);
-      if (hit && hit.expiresAt > now && !out[key]) {
+      if (hit && hit.expiresAt > now) {
         out[key] = hit.url;
       }
     }

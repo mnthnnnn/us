@@ -238,7 +238,7 @@ export default function CallEndedScreen() {
                 <GlassPill
                   onPress={() => {
                     tick();
-                    router.replace("/(tabs)/home");
+                    router.replace("/");
                   }}
                   className="min-h-[48px] flex-1 overflow-hidden"
                 >

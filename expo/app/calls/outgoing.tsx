@@ -20,6 +20,26 @@ import { symbolProps } from "@/lib/symbols";
 import { useLiveUs } from "@/lib/useLiveUs";
 import { useSpaceAvatars } from "@/lib/useSpaceAvatars";
 
+function formatCallError(raw: unknown): string {
+  const msg = raw instanceof Error ? raw.message : String(raw ?? "");
+  const lower = msg.toLowerCase();
+  if (lower.includes("not joined") || lower.includes("second member")) {
+    return "Your partner hasn't joined this space yet — once she enters your invite code, voice and video calls connect right away.";
+  }
+  if (lower.includes("active") && lower.includes("call")) {
+    return "A call is already open between you two — tap Home or refresh in a moment.";
+  }
+  return msg
+    .replace(/^\[CONVEX[^\]]*\]\s*/i, "")
+    .replace(/\[Request ID:[^\]]*\]\s*/i, "")
+    .replace(/Server Error\s*/i, "")
+    .replace(/Uncaught Error:\s*/i, "")
+    .replace(/\s*at handler\s*\([^)]*\)/gi, "")
+    .replace(/\s*Called by client\s*/gi, "")
+    .trim()
+    .slice(0, 160) || "Couldn't place the call right now.";
+}
+
 export default function OutgoingCallScreen() {
   const { mode = "audio" } = useLocalSearchParams<{ mode?: "audio" | "video" }>();
   const router = useRouter();
@@ -74,7 +94,7 @@ export default function OutgoingCallScreen() {
         }
         setCallId(res.callId);
       })
-      .catch((e) => setErrorMsg(e instanceof Error ? e.message : "Could not place call."));
+      .catch((e) => setErrorMsg(formatCallError(e)));
   }, [isLive, live.spaceId, mode, startCall, updateCallState]);
 
   const isLiveRef = useRef(isLive);
@@ -177,9 +197,22 @@ export default function OutgoingCallScreen() {
             {mode === "video" ? "VIDEO CALL" : "AUDIO CALL"} · PRIVATE
           </Text>
           <Text className="font-display text-[34px] text-[#FFF8F0]">{partnerName}</Text>
-          <Text className="text-[15px] text-[#FFF8F0]/80">
+          <Text className="max-w-[320px] text-center text-[14.5px] leading-6 text-[#FFF8F0]/85">
             {errorMsg ?? "Ringing gently..."}
           </Text>
+          {errorMsg && errorMsg.toLowerCase().includes("invite") ? (
+            <View className="mt-2 flex-row gap-2">
+              <QuietAction
+                label="Invite partner ›"
+                icon="person.2.fill"
+                onPress={() => router.replace("/onboarding/invite")}
+              />
+              <QuietAction
+                label="Back"
+                onPress={() => router.replace("/")}
+              />
+            </View>
+          ) : null}
         </View>
 
         <View className="items-center gap-6">

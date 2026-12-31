@@ -2,7 +2,7 @@ import { BlurView } from "expo-blur";
 import { Image, type ImageProps } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { SymbolView } from "expo-symbols";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import {
   Platform,
   Pressable,
@@ -487,24 +487,22 @@ export function GlassSheet({
   const dark = useAppColorScheme() === "dark";
   const r = hero ? radius.hero : radius.card;
 
-  const useBackdropBlur = hero || variant === "elevated";
-
   const surfaceBg =
     variant === "elevated"
       ? dark
-        ? "rgba(52, 23, 66, 0.80)"
-        : "rgba(255, 255, 255, 0.78)"
+        ? "rgba(52, 23, 66, 0.90)"
+        : "rgba(255, 255, 255, 0.88)"
       : variant === "subtle"
         ? dark
-          ? "rgba(255, 255, 255, 0.08)"
-          : "rgba(255, 255, 255, 0.62)"
+          ? "rgba(255, 255, 255, 0.09)"
+          : "rgba(255, 255, 255, 0.72)"
         : variant === "accent"
           ? dark
-            ? "rgba(58, 22, 68, 0.84)"
-            : "rgba(255, 255, 255, 0.76)"
+            ? "rgba(58, 22, 68, 0.90)"
+            : "rgba(255, 255, 255, 0.86)"
           : dark
-            ? "rgba(44, 19, 56, 0.82)"
-            : "rgba(255, 255, 255, 0.78)";
+            ? "rgba(44, 19, 56, 0.90)"
+            : "rgba(255, 255, 255, 0.88)";
 
   const borderColor =
     variant === "accent"
@@ -537,12 +535,6 @@ export function GlassSheet({
           elevation: 5,
           ...(Platform.OS === "web"
             ? ({
-                ...(useBackdropBlur
-                  ? {
-                      backdropFilter: "blur(18px) saturate(160%)",
-                      WebkitBackdropFilter: "blur(18px) saturate(160%)",
-                    }
-                  : null),
                 boxShadow: dark
                   ? "0 16px 38px rgba(9, 3, 14, 0.52), 0 4px 12px rgba(0, 0, 0, 0.25), inset 0 1.5px 0 rgba(255, 224, 236, 0.26), inset 0 -1px 0 rgba(232, 106, 146, 0.12)"
                   : "0 14px 32px rgba(176, 98, 124, 0.14), 0 3px 8px rgba(61, 30, 58, 0.04), inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(232, 106, 146, 0.08)",
@@ -552,7 +544,7 @@ export function GlassSheet({
         style,
       ]}
     >
-      {Platform.OS !== "web" && useBackdropBlur ? (
+      {Platform.OS !== "web" && (hero || variant === "elevated") ? (
         <BlurView
           intensity={intensity}
           tint={dark ? "dark" : "light"}
@@ -818,9 +810,12 @@ export function GlassAvatarRing({
   const dark = useAppColorScheme() === "dark";
   const reduce = useReduceMotion();
   const ringPulse = useSharedValue(1);
+  const stickySourceRef = useRef<ImageProps["source"] | null>(imageSource ?? null);
+  if (imageSource) stickySourceRef.current = imageSource;
+  const resolvedSource = imageSource ?? stickySourceRef.current;
 
   useEffect(() => {
-    if (!pulse || reduce) {
+    if (!pulse || reduce || Platform.OS === "web") {
       ringPulse.value = 1;
       return;
     }
@@ -888,11 +883,12 @@ export function GlassAvatarRing({
               backgroundColor: dark ? "#331742" : "#F8E8EC",
             }}
           >
-            {imageSource ? (
+            {resolvedSource ? (
               <Image
-                source={imageSource}
+                source={resolvedSource}
                 contentFit="cover"
-                transition={220}
+                cachePolicy="memory-disk"
+                transition={0}
                 style={{ width: "100%", height: "100%" }}
               />
             ) : (

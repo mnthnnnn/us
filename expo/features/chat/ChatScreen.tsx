@@ -179,10 +179,10 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
           className="shrink overflow-hidden"
           style={{
             flexShrink: 1,
-            borderRadius: 22,
+            borderRadius: 16,
             borderCurve: "continuous",
-            paddingHorizontal: isPhotoOnly ? 0 : 15,
-            paddingVertical: isPhotoOnly ? 0 : 11,
+            paddingHorizontal: isPhotoOnly ? 0 : 11,
+            paddingVertical: isPhotoOnly ? 0 : 6.5,
             backgroundColor: mine
               ? undefined
               : dark
@@ -385,7 +385,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
               ) : null}
 
               {msg.body && msg.type !== "voice" && !isPhotoOnly ? (
-                <Text className={`text-[15.5px] leading-[22px] ${mine ? "text-white" : "text-foreground"}`}>
+                <Text className={`text-[14.5px] leading-[19.5px] ${mine ? "text-white" : "text-foreground"}`}>
                   {msg.body}
                 </Text>
               ) : null}
@@ -393,17 +393,17 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
           )}
 
           {!isPhotoOnly ? (
-            <View className="mt-1.5 flex-row items-center justify-end gap-2">
+            <View className="mt-0.5 flex-row items-center justify-end gap-1.5">
               {msg.pinned ? (
-                <Text className={`text-[10.5px] ${mine ? "text-white/85" : "text-rose"}`}>Pinned</Text>
+                <Text className={`text-[10px] ${mine ? "text-white/85" : "text-rose"}`}>Pinned</Text>
               ) : null}
               {msg.edited ? (
-                <Text className={`text-[10.5px] ${mine ? "text-white/75" : "text-muted-foreground"}`}>
+                <Text className={`text-[10px] ${mine ? "text-white/75" : "text-muted-foreground"}`}>
                   Edited
                 </Text>
               ) : null}
               <Text
-                className={`text-[10.5px] font-medium ${
+                className={`text-[10px] font-medium ${
                   mine
                     ? resolvedStatusLabel === "Seen"
                       ? "text-white"
@@ -951,6 +951,7 @@ export function ChatScreen() {
   const [composerFocused, setComposerFocused] = useState(false);
   const [copiedToast, setCopiedToast] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const stickToBottomRef = useRef(true);
 
   useEffect(() => {
     const showEv = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
@@ -1427,7 +1428,9 @@ export function ChatScreen() {
       };
 
       sendingClientIdsRef.current.add(clientId);
+      stickToBottomRef.current = true;
       setOptimisticQueue((prev) => [...prev, item]);
+      requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
       setSendingClientIds((prev) => {
         const next = new Set(prev);
         next.add(clientId);
@@ -2065,11 +2068,27 @@ export function ChatScreen() {
       <ScrollView
         ref={scrollRef}
         className="flex-1"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16 }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "flex-end",
+          paddingHorizontal: 12,
+          paddingTop: 10,
+          paddingBottom: 10,
+        }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-        scrollEventThrottle={32}
-        onScroll={(e) => reportTabScroll(e.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={8}
+        onContentSizeChange={() => {
+          if (stickToBottomRef.current) {
+            scrollRef.current?.scrollToEnd({ animated: false });
+          }
+        }}
+        onScroll={(e) => {
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+          reportTabScroll(contentOffset.y);
+          const distFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
+          stickToBottomRef.current = distFromBottom < 120;
+        }}
       >
         <View className="mx-auto w-full max-w-[560px]">
           {isLive && liveChat.chatStatus === "CanLoadMore" ? (
@@ -2109,7 +2128,7 @@ export function ChatScreen() {
                   </Text>
                 </View>
 
-                <View className="gap-3">
+                <View className="gap-1.5">
                   {section.items.map((msg) => {
                     const mine = msg.author === selfName;
                     const quoted = msg.replyPreviewText
@@ -2235,7 +2254,7 @@ export function ChatScreen() {
               <View className="mb-3 h-1 w-10 self-center rounded-full bg-muted-foreground/30" />
 
               {actionMsg ? (
-                <View className="gap-3">
+                <View className="gap-1.5">
                   {/* iOS Peek Preview Bubble */}
                   <GlassSheet
                     variant="elevated"

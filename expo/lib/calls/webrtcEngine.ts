@@ -144,6 +144,20 @@ export interface AudioHealthSnapshot {
   avgJitterMs: number | null;
 }
 
+export function enforceLowLatencyAudioPlayout(pc: RtcPeerHandle | null | undefined): void {
+  if (!pc) return;
+  try {
+    for (const r of pc.getReceivers?.() ?? []) {
+      if (r.track?.kind === "audio") {
+        if ("playoutDelayHint" in r) r.playoutDelayHint = 0.02;
+        if ("jitterBufferTarget" in r) r.jitterBufferTarget = 20;
+      }
+    }
+  } catch {
+    // Safe no-op when runtime does not expose receiver buffer controls.
+  }
+}
+
 export async function probeAudioPipelineHealth(
   pc: RtcPeerHandle,
 ): Promise<AudioHealthSnapshot | null> {
@@ -250,6 +264,7 @@ export async function createPeerSession(params: {
     echoCancellation: true,
     noiseSuppression: true,
     autoGainControl: true,
+    latency: 0.02,
   };
 
   let localStream: RtcStreamHandle;
@@ -261,8 +276,8 @@ export async function createPeerSession(params: {
         audio: audioConstraints,
         video: {
           facingMode: params.facingMode ?? "user",
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
         },
       });
     } catch (camErr) {
@@ -300,19 +315,14 @@ export async function createPeerSession(params: {
     }
   };
   pc.ontrack = (ev) => {
-    // Request crisp low-latency playout (~40ms cushion) so voice stays instant without underrun buffer drift.
+    // Request crisp low-latency playout (~20ms cushion) so voice stays instant without underrun buffer drift.
     try {
       const rx = ev.receiver;
       if (rx && rx.track?.kind === "audio") {
-        if ("playoutDelayHint" in rx) rx.playoutDelayHint = 0.04;
-        if ("jitterBufferTarget" in rx) rx.jitterBufferTarget = 40;
+        if ("playoutDelayHint" in rx) rx.playoutDelayHint = 0.02;
+        if ("jitterBufferTarget" in rx) rx.jitterBufferTarget = 20;
       }
-      for (const r of pc.getReceivers?.() ?? []) {
-        if (r.track?.kind === "audio") {
-          if ("playoutDelayHint" in r) r.playoutDelayHint = 0.04;
-          if ("jitterBufferTarget" in r) r.jitterBufferTarget = 40;
-        }
-      }
+      enforceLowLatencyAudioPlayout(pc);
     } catch {
       // Browser may not expose playout hints; safe no-op.
     }
