@@ -1782,6 +1782,42 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
     });
     expect(afterClipClean).toEqual([clipKey, posterKey]);
 
+    // 2b. Deleting a clip's Memory card from Memories also deletes its paired clip row + frees R2 keys
+    const clipMemKey = `spaces/${spaceId}/clip/clip-mem-1.mp4`;
+    const posterMemKey = `spaces/${spaceId}/thumb/clip-mem-1-p.jpg`;
+    const { id: clipViaMemClipId } = await manthan.mutation(api.memories.addClip, {
+      spaceId,
+      r2Key: clipMemKey,
+      posterR2Key: posterMemKey,
+      mimeType: "video/mp4",
+      bytes: 1_200_000,
+      durationSec: 5,
+      width: 720,
+      height: 1280,
+      caption: "From memories delete",
+    });
+    const { id: memClipCardId } = await manthan.mutation(api.memories.addMemory, {
+      spaceId,
+      kind: "clip",
+      title: "From memories delete",
+      caption: "From memories delete",
+      r2Key: posterMemKey,
+      thumbR2Key: posterMemKey,
+      mimeType: "image/webp",
+      bytes: 12_000,
+    });
+    await manthan.mutation(api.memories.deleteMemory, { spaceId, memoryId: memClipCardId });
+    const afterMemDelClips = await manthan.query(api.memories.listClips, {
+      spaceId,
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    expect(afterMemDelClips.page.some((c) => c._id === clipViaMemClipId)).toBe(false);
+    const unrefFromMemClip = await t.query(internal.media.filterUnreferencedSpaceKeys, {
+      spaceId,
+      candidateKeys: [clipMemKey, posterMemKey],
+    });
+    expect(unrefFromMemClip).toEqual([clipMemKey, posterMemKey]);
+
     // 3. Deleting a clip via Diary also deletes its clip record + frees R2 keys
     const clip2Key = `spaces/${spaceId}/clip/clip-delete-2.mp4`;
     const poster2Key = `spaces/${spaceId}/thumb/clip-delete-2-p.jpg`;

@@ -15,8 +15,8 @@ import {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
-/** Spring durations in ms (Reanimated's perceptual `duration`), by how far the thing travels. */
-export const tempo = { press: 240, card: 400, screen: 550 } as const;
+/** Spring durations in ms calibrated for 120Hz ProMotion & 120fps Android responsiveness. */
+export const tempo = { press: 130, card: 200, screen: 260 } as const;
 
 /** US's three motion tiers, matched to the product plan and kept subtle by default. */
 export const motionTiers = {

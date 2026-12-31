@@ -420,6 +420,37 @@ export const deleteMemory = mutation({
       ...reactions.map((r) => ctx.db.delete(r._id)),
       ...comments.map((c) => ctx.db.delete(c._id)),
     ]);
+
+    // If deleting a Reel/clip card from Memories, also clean up its linked clip row + R2 video key.
+    if (mem.kind === "clip" && (mem.r2Key || mem.thumbR2Key)) {
+      const [clips, diaryRows] = await Promise.all([
+        ctx.db.query("clips").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(200),
+        ctx.db.query("diaryEntries").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(200),
+      ]);
+      const matchedClips = clips.filter(
+        (c) =>
+          c.authorId === userId &&
+          (c.posterR2Key === mem.r2Key || c.posterR2Key === mem.thumbR2Key || c.r2Key === mem.r2Key),
+      );
+      for (const c of matchedClips) {
+        if (!candidateKeys.includes(c.r2Key)) candidateKeys.push(c.r2Key);
+        if (!candidateKeys.includes(c.posterR2Key)) candidateKeys.push(c.posterR2Key);
+        const cComments = await ctx.db
+          .query("clipComments")
+          .withIndex("by_clip_created", (q) => q.eq("clipId", c._id))
+          .take(100);
+        await Promise.all(cComments.map((cc) => ctx.db.delete(cc._id)));
+        await ctx.db.delete(c._id);
+      }
+      const matchedDiary = diaryRows.filter(
+        (d) =>
+          d.kind === "clip" &&
+          d.authorId === userId &&
+          (d.thumbR2Key === mem.r2Key || d.r2Key === mem.r2Key),
+      );
+      await Promise.all(matchedDiary.map((d) => ctx.db.delete(d._id)));
+    }
+
     await ctx.db.delete(mem._id);
 
     if (candidateKeys.length > 0) {

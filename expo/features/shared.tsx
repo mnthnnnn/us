@@ -983,7 +983,7 @@ export function PaperPage({
           className="flex-1"
           contentContainerStyle={{ flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
-          scrollEventThrottle={16}
+          scrollEventThrottle={8}
           onScroll={onScroll}
           onMomentumScrollEnd={handleJsScroll}
           onScrollEndDrag={handleJsScroll}

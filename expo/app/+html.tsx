@@ -29,6 +29,12 @@ export default function Root({ children }: PropsWithChildren) {
                 background-color: #FFF8F0;
                 -webkit-font-smoothing: antialiased;
                 -moz-osx-font-smoothing: grayscale;
+                -webkit-tap-highlight-color: transparent;
+                touch-action: manipulation;
+                overscroll-behavior-y: contain;
+              }
+              * {
+                -webkit-tap-highlight-color: transparent;
               }
               html.dark, html.dark body, html.dark #root {
                 background-color: #160A1E;

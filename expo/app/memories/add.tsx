@@ -311,15 +311,19 @@ export default function AddMemoryScreen() {
               <View className="gap-2 rounded-control bg-white/10 p-3">
                 {Platform.OS === "web" ? (
                   createElement("video", {
+                    key: preparedClip.uri,
                     src: preparedClip.uri,
                     poster: preparedClip.posterUri,
                     controls: true,
+                    autoPlay: true,
+                    loop: true,
                     playsInline: true,
+                    "webkit-playsinline": "true",
                     muted: true,
                     style: {
                       width: "100%",
-                      height: 200,
-                      borderRadius: 14,
+                      height: 240,
+                      borderRadius: 16,
                       objectFit: "cover",
                       backgroundColor: "#160A1E",
                     },

@@ -58,13 +58,20 @@ function WebClipVideo({
   const videoRef = useRef<{
     paused: boolean;
     muted: boolean;
+    load?: () => void;
     play: () => Promise<void>;
     pause: () => void;
   } | null>(null);
+  const [videoReady, setVideoReady] = useState(false);
 
   const attachRef = useCallback((node: unknown) => {
     videoRef.current = node as typeof videoRef.current;
   }, []);
+
+  useEffect(() => {
+    setVideoReady(false);
+    videoRef.current?.load?.();
+  }, [videoUrl]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -82,25 +89,41 @@ function WebClipVideo({
     }
   }, [paused, videoUrl]);
 
-  return createElement("video", {
-    ref: attachRef,
-    src: videoUrl,
-    poster: posterUrl,
-    playsInline: true,
-    loop: true,
-    autoPlay: !paused,
-    muted,
-    controls: true,
-    preload: "metadata",
-    style: {
-      position: "absolute",
-      inset: 0,
-      width: "100%",
-      height: "100%",
-      objectFit: "cover",
-      backgroundColor: "#160A1E",
-    },
-  });
+  return (
+    <View style={{ position: "absolute", inset: 0, backgroundColor: "#160A1E" }}>
+      {posterUrl && !videoReady ? (
+        <Image
+          source={{ uri: posterUrl }}
+          contentFit="cover"
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+        />
+      ) : null}
+      {createElement("video", {
+        key: videoUrl,
+        ref: attachRef,
+        src: videoUrl,
+        poster: posterUrl,
+        playsInline: true,
+        "webkit-playsinline": "true",
+        loop: true,
+        autoPlay: !paused,
+        muted,
+        controls: true,
+        preload: "auto",
+        onLoadedData: () => setVideoReady(true),
+        onCanPlay: () => setVideoReady(true),
+        onPlaying: () => setVideoReady(true),
+        style: {
+          position: "relative",
+          zIndex: 1,
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          backgroundColor: "transparent",
+        },
+      })}
+    </View>
+  );
 }
 
 function ClipVideoPlayer({
@@ -308,13 +331,14 @@ export default function ClipsFeedScreen() {
   }
 
   const activeCommentClip = clipsList.find((c) => c.id === commentTargetId);
+  const currentActiveClip = clipsList[activeIndex] ?? clipsList[0];
 
   return (
     <View className="flex-1 bg-[#160A1E]">
       {/* Top frosted controls */}
       <View
         pointerEvents="box-none"
-        className="absolute left-0 right-0 z-20 px-4"
+        className="absolute left-0 right-0 z-30 px-4"
         style={{ top: insets.top + 10 }}
       >
         <View className="flex-row items-center justify-between">
@@ -332,6 +356,18 @@ export default function ClipsFeedScreen() {
           </View>
 
           <View className="flex-row items-center gap-2">
+            {currentActiveClip?.canDelete ? (
+              <GlassPill
+                accessibilityLabel="Delete current Reel"
+                onPress={() => {
+                  impact();
+                  setConfirmDeleteClipId(currentActiveClip.id);
+                }}
+                className="h-10 w-10 px-0 py-0"
+              >
+                <SymbolView {...symbolProps("trash")} size={16} tintColor="#FFB4BE" />
+              </GlassPill>
+            ) : null}
             <GlassPill
               onPress={() => setSoundOn((v) => !v)}
               className="h-10 w-10 px-0 py-0"
@@ -404,58 +440,86 @@ export default function ClipsFeedScreen() {
 
           const isPaused = pausedId === item.id || index !== activeIndex;
           return (
-            <Pressable
-              onPress={() => {
-                const now = Date.now();
-                const last = lastTapRef.current[item.id] ?? 0;
-                if (now - last < 280) {
-                  heartBurstHaptic();
-                  playSoundCue("petal");
-                  setBurstMap((p) => ({ ...p, [item.id]: (p[item.id] ?? 0) + 1 }));
-                  if (!item.isLiveItem) toggleMemoryFavourite(item.id);
-                  lastTapRef.current[item.id] = 0;
-                  return;
-                }
-                lastTapRef.current[item.id] = now;
-                tick();
-                setPausedId(pausedId === item.id ? null : item.id);
-              }}
+            <View
               style={{ height: pageHeight }}
               className="relative justify-end bg-[#160A1E]"
             >
-              {item.videoUrl ? (
-                <ClipVideoPlayer
-                  videoUrl={item.videoUrl}
-                  posterUrl={item.posterUrl}
-                  paused={isPaused}
-                  muted={!soundOn}
-                />
+              {Platform.OS === "web" ? (
+                item.videoUrl ? (
+                  <ClipVideoPlayer
+                    videoUrl={item.videoUrl}
+                    posterUrl={item.posterUrl}
+                    paused={isPaused}
+                    muted={!soundOn}
+                  />
+                ) : (
+                  <DuskPhotoFrame
+                    source={item.posterUrl ? { uri: item.posterUrl } : null}
+                    previewKey={item.imageKey}
+                    previewIndex={index}
+                    blurDataUrl={item.blurDataUrl}
+                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+                  />
+                )
               ) : (
-                <DuskPhotoFrame
-                  source={item.posterUrl ? { uri: item.posterUrl } : null}
-                  previewKey={item.imageKey}
-                  previewIndex={index}
-                  blurDataUrl={item.blurDataUrl}
-                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
-                />
+                <Pressable
+                  onPress={() => {
+                    const now = Date.now();
+                    const last = lastTapRef.current[item.id] ?? 0;
+                    if (now - last < 280) {
+                      heartBurstHaptic();
+                      playSoundCue("petal");
+                      setBurstMap((p) => ({ ...p, [item.id]: (p[item.id] ?? 0) + 1 }));
+                      if (!item.isLiveItem) toggleMemoryFavourite(item.id);
+                      lastTapRef.current[item.id] = 0;
+                      return;
+                    }
+                    lastTapRef.current[item.id] = now;
+                    tick();
+                    setPausedId(pausedId === item.id ? null : item.id);
+                  }}
+                  style={{ position: "absolute", inset: 0 }}
+                >
+                  {item.videoUrl ? (
+                    <ClipVideoPlayer
+                      videoUrl={item.videoUrl}
+                      posterUrl={item.posterUrl}
+                      paused={isPaused}
+                      muted={!soundOn}
+                    />
+                  ) : (
+                    <DuskPhotoFrame
+                      source={item.posterUrl ? { uri: item.posterUrl } : null}
+                      previewKey={item.imageKey}
+                      previewIndex={index}
+                      blurDataUrl={item.blurDataUrl}
+                      style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+                    />
+                  )}
+                </Pressable>
               )}
 
-              {/* Top & bottom cinematic gradient scrims */}
+              {/* Top & bottom cinematic gradient scrims — pointerEvents="none" so native video controls & buttons always work */}
               <LinearGradient
+                pointerEvents="none"
                 colors={[...gradients.scrimTop]}
-                style={{ position: "absolute", top: 0, left: 0, right: 0, height: 160 }}
+                style={{ position: "absolute", top: 0, left: 0, right: 0, height: 150, zIndex: 2 }}
               />
               <LinearGradient
+                pointerEvents="none"
                 colors={[...gradients.scrimBottom]}
                 locations={[0, 0.45, 1]}
-                style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 320 }}
+                style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 280, zIndex: 2 }}
               />
 
-              <HeartBurstOverlay triggerKey={burstMap[item.id] ?? 0} />
+              <View pointerEvents="none" style={{ position: "absolute", inset: 0, zIndex: 3 }}>
+                <HeartBurstOverlay triggerKey={burstMap[item.id] ?? 0} />
+              </View>
 
               <View
-                className="px-5 pt-16"
-                style={{ paddingBottom: Math.max(30, insets.bottom + 18) }}
+                pointerEvents="box-none"
+                className="relative z-10 px-5 pt-16"
+                style={{ paddingBottom: Platform.OS === "web" ? Math.max(76, insets.bottom + 64) : Math.max(30, insets.bottom + 18) }}
               >
                 <View className="mb-3 self-start flex-row items-center gap-2 rounded-full bg-black/55 px-3 py-1.5">
                   <View
@@ -612,7 +676,7 @@ export default function ClipsFeedScreen() {
                   ))}
                 </View>
               </View>
-            </Pressable>
+            </View>
           );
         }}
       />

@@ -40,7 +40,10 @@ interface DomVideo {
 interface DomCanvas {
   width: number;
   height: number;
-  getContext: (kind: "2d") => { drawImage: (src: unknown, x: number, y: number, w: number, h: number) => void } | null;
+  getContext: (kind: "2d") => {
+    drawImage: (src: unknown, x: number, y: number, w: number, h: number) => void;
+    getImageData?: (x: number, y: number, w: number, h: number) => { data: Uint8ClampedArray };
+  } | null;
   toDataURL: (mime: string, quality?: number) => string;
   captureStream?: (fps?: number) => unknown;
 }
@@ -48,6 +51,10 @@ interface DomCanvas {
 type DomWin = {
   document?: {
     createElement: (tag: string) => unknown;
+    body?: {
+      appendChild: (node: unknown) => void;
+      removeChild: (node: unknown) => void;
+    };
   };
   Blob?: new (parts: unknown[], opts?: { type?: string }) => { size: number };
   MediaRecorder?: {
@@ -98,204 +105,253 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
   const g = globalThis as unknown as DomWin;
   if (!g.document || !g.URL) return null;
 
-  const video = g.document.createElement("video") as DomVideo;
+  const video = g.document.createElement("video") as DomVideo & { style?: Record<string, string> };
   video.muted = true;
   video.defaultMuted = true;
   video.playsInline = true;
   video.setAttribute?.("muted", "");
   video.setAttribute?.("playsinline", "");
+  video.setAttribute?.("webkit-playsinline", "true");
+  video.setAttribute?.("preload", "auto");
+  if (video.style) {
+    video.style.position = "fixed";
+    video.style.bottom = "0";
+    video.style.right = "0";
+    video.style.width = "2px";
+    video.style.height = "2px";
+    video.style.opacity = "0.001";
+    video.style.pointerEvents = "none";
+  }
+  let mountedToBody = false;
+  try {
+    g.document.body?.appendChild(video);
+    mountedToBody = true;
+  } catch {
+    // Headless DOM without body
+  }
   video.crossOrigin = "anonymous";
   video.src = input.uri;
 
-  await new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      cleanup();
-      reject(new Error("Timed out reading video metadata — try an MP4 or MOV clip."));
-    }, 8000);
-    const onLoaded = () => {
-      cleanup();
-      resolve();
-    };
-    const onError = () => {
-      cleanup();
-      reject(new Error("Could not decode this video format in browser. Try MP4 or MOV."));
-    };
-    const cleanup = () => {
-      clearTimeout(timeout);
-      video.removeEventListener("loadeddata", onLoaded);
-      video.removeEventListener("error", onError);
-    };
-    video.addEventListener("loadeddata", onLoaded);
-    video.addEventListener("error", onError);
-  });
-
-  const srcW = video.videoWidth || input.width || 720;
-  const srcH = video.videoHeight || input.height || 1280;
-  const durationSec = Math.max(
-    1,
-    Math.min(MEDIA_CAPS.clip.maxDurationSec, Math.round(video.duration || input.durationSec || 5)),
-  );
-  const shortEdge = Math.min(srcW, srcH);
-  const originalBytes = await measureUriBytes(input.uri);
-  const alreadyCompact =
-    shortEdge <= MEDIA_CAPS.clip.maxHeightPx && originalBytes <= MEDIA_CAPS.clip.compactKeepMb;
-
-  const capShortEdge = alreadyCompact ? MEDIA_CAPS.clip.maxHeightPx : MEDIA_CAPS.clip.webTargetShortEdgePx;
-  const targetDims =
-    shortEdge > capShortEdge
-      ? computeResizeDimensions(
-          srcW,
-          srcH,
-          Math.round((Math.max(srcW, srcH) * capShortEdge) / shortEdge),
-        )
-      : { width: srcW, height: srcH };
-
-  video.currentTime = Math.min(0.15, Math.max(0, durationSec / 4));
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, 350);
-    video.addEventListener(
-      "seeked",
-      () => {
-        clearTimeout(timer);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error("Timed out reading video metadata — try an MP4 or MOV clip."));
+      }, 9000);
+      const onLoaded = () => {
+        cleanup();
         resolve();
-      },
-      { once: true },
+      };
+      const onError = () => {
+        cleanup();
+        reject(new Error("Could not decode this video format in browser. Try MP4 or MOV."));
+      };
+      const cleanup = () => {
+        clearTimeout(timeout);
+        video.removeEventListener("loadeddata", onLoaded);
+        video.removeEventListener("error", onError);
+      };
+      video.addEventListener("loadeddata", onLoaded);
+      video.addEventListener("error", onError);
+    });
+
+    const srcW = video.videoWidth || input.width || 720;
+    const srcH = video.videoHeight || input.height || 1280;
+    const durationSec = Math.max(
+      1,
+      Math.min(MEDIA_CAPS.clip.maxDurationSec, Math.round(video.duration || input.durationSec || 5)),
     );
-  });
+    const shortEdge = Math.min(srcW, srcH);
+    const originalBytes = await measureUriBytes(input.uri);
+    const alreadyCompact =
+      shortEdge <= MEDIA_CAPS.clip.maxHeightPx && originalBytes <= MEDIA_CAPS.clip.maxUploadBytes;
 
-  const posterCanvas = g.document.createElement("canvas") as DomCanvas;
-  const posterDims = computeResizeDimensions(targetDims.width, targetDims.height, 320);
-  posterCanvas.width = posterDims.width;
-  posterCanvas.height = posterDims.height;
-  const pCtx = posterCanvas.getContext("2d");
-  pCtx?.drawImage(video, 0, 0, posterDims.width, posterDims.height);
-  const posterDataUrl = posterCanvas.toDataURL("image/jpeg", 0.72);
-  const posterEncoded = await encodeCompactFormat(
-    posterDataUrl,
-    [],
-    MEDIA_CAPS.photo.thumbQuality,
-  );
+    const capShortEdge = alreadyCompact ? MEDIA_CAPS.clip.maxHeightPx : MEDIA_CAPS.clip.webTargetShortEdgePx;
+    const targetDims =
+      shortEdge > capShortEdge
+        ? computeResizeDimensions(
+            srcW,
+            srcH,
+            Math.round((Math.max(srcW, srcH) * capShortEdge) / shortEdge),
+          )
+        : { width: srcW, height: srcH };
 
-  // Transcode on web ONLY when resolution exceeds 720p or file exceeds compactKeepMb (8 MB),
-  // so normal <=720p/<=8MB clips upload in ~0.3s instead of blocking for real-time playback.
-  if (!alreadyCompact && g.MediaRecorder && g.Blob) {
-    const canvas = g.document.createElement("canvas") as DomCanvas;
-    canvas.width = targetDims.width;
-    canvas.height = targetDims.height;
-    const ctx = canvas.getContext("2d");
-    const canvasStream = canvas.captureStream?.(24) as { getVideoTracks?: () => unknown[]; addTrack?: (t: unknown) => void } | undefined;
-    try {
-      const srcStream = (video as unknown as { captureStream?: () => { getAudioTracks?: () => unknown[] } }).captureStream?.();
-      const audioTrack = srcStream?.getAudioTracks?.()[0];
-      if (audioTrack && canvasStream?.addTrack) {
-        canvasStream.addTrack(audioTrack);
+    video.currentTime = Math.min(0.25, Math.max(0, durationSec / 4));
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 450);
+      video.addEventListener(
+        "seeked",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+    });
+
+    const posterCanvas = g.document.createElement("canvas") as DomCanvas;
+    const posterDims = computeResizeDimensions(targetDims.width, targetDims.height, 360);
+    posterCanvas.width = posterDims.width;
+    posterCanvas.height = posterDims.height;
+    const pCtx = posterCanvas.getContext("2d");
+    pCtx?.drawImage(video, 0, 0, posterDims.width, posterDims.height);
+    const posterDataUrl = posterCanvas.toDataURL("image/jpeg", 0.78);
+    const posterEncoded = await encodeCompactFormat(
+      posterDataUrl,
+      [],
+      MEDIA_CAPS.photo.thumbQuality,
+    );
+
+    // Transcode on web ONLY when resolution exceeds 720p or file exceeds 12 MB, AND verify real painted frames (never black).
+    if (!alreadyCompact && g.MediaRecorder && g.Blob) {
+      const canvas = g.document.createElement("canvas") as DomCanvas;
+      canvas.width = targetDims.width;
+      canvas.height = targetDims.height;
+      const ctx = canvas.getContext("2d");
+      const canvasStream = canvas.captureStream?.(30) as
+        | { getVideoTracks?: () => unknown[]; addTrack?: (t: unknown) => void }
+        | undefined;
+      try {
+        const srcStream = (
+          video as unknown as { captureStream?: () => { getAudioTracks?: () => unknown[] } }
+        ).captureStream?.();
+        const audioTrack = srcStream?.getAudioTracks?.()[0];
+        if (audioTrack && canvasStream?.addTrack) {
+          canvasStream.addTrack(audioTrack);
+        }
+      } catch {
+        // Silent video fallback if audio capture is restricted by browser origin policy.
       }
-    } catch {
-      // Silent video fallback if audio capture is restricted by browser origin policy.
-    }
-    const mime =
-      g.MediaRecorder.isTypeSupported?.("video/mp4")
+      const mime = g.MediaRecorder.isTypeSupported?.("video/mp4")
         ? "video/mp4"
         : g.MediaRecorder.isTypeSupported?.("video/webm;codecs=vp8,opus")
           ? "video/webm;codecs=vp8,opus"
           : "video/webm";
 
-    if (canvasStream && ctx) {
-      const chunks: unknown[] = [];
-      const recorder = new g.MediaRecorder(canvasStream, {
-        mimeType: mime,
-        videoBitsPerSecond: MEDIA_CAPS.clip.maxBitrateBps,
-        audioBitsPerSecond: MEDIA_CAPS.clip.audioBitrateBps,
-      });
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunks.push(ev.data);
-      };
-
-      const BlobCtor = g.Blob;
-      const donePromise = new Promise<{ size: number }>((resolve) => {
-        recorder.onstop = () => resolve(new BlobCtor(chunks, { type: mime.split(";")[0] }));
-      });
-
-      video.currentTime = 0;
-      recorder.start(250);
-      await video.play().catch(() => {});
-
-      const drawLoop = () => {
-        if (video.paused || video.ended) return;
-        ctx.drawImage(video, 0, 0, targetDims.width, targetDims.height);
-        requestAnimationFrame(drawLoop);
-      };
-      requestAnimationFrame(drawLoop);
-
-      await new Promise<void>((resolve) => {
-        const limitMs = Math.min(durationSec, 20) * 1000 + 350;
-        const timer = setTimeout(() => {
-          video.pause();
-          resolve();
-        }, limitMs);
-        video.addEventListener(
-          "ended",
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          { once: true },
-        );
-      });
-      recorder.stop();
-      const outBlob = await donePromise;
-      if (outBlob.size > 1024) {
-        const outUrl = g.URL.createObjectURL(outBlob);
-        const isMp4 = mime.startsWith("video/mp4");
-        return {
-          uri: outUrl,
-          mimeType: isMp4 ? "video/mp4" : "video/webm",
-          extension: isMp4 ? "mp4" : "webm",
-          bytes: outBlob.size,
-          width: targetDims.width,
-          height: targetDims.height,
-          durationSec,
-          posterUri: posterEncoded.uri,
-          posterBytes: posterEncoded.bytes,
-          posterMimeType: posterEncoded.mimeType,
-          posterExtension: posterEncoded.extension,
+      if (canvasStream && ctx) {
+        const chunks: unknown[] = [];
+        const recorder = new g.MediaRecorder(canvasStream, {
+          mimeType: mime,
+          videoBitsPerSecond: MEDIA_CAPS.clip.maxBitrateBps,
+          audioBitsPerSecond: MEDIA_CAPS.clip.audioBitrateBps,
+        });
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) chunks.push(ev.data);
         };
+
+        const BlobCtor = g.Blob;
+        const donePromise = new Promise<{ size: number }>((resolve) => {
+          recorder.onstop = () => resolve(new BlobCtor(chunks, { type: mime.split(";")[0] }));
+        });
+
+        let paintedNonBlank = false;
+        video.currentTime = 0;
+        recorder.start(250);
+        await video.play().catch(() => {});
+
+        const drawLoop = () => {
+          if (video.paused || video.ended) return;
+          ctx.drawImage(video, 0, 0, targetDims.width, targetDims.height);
+          if (!paintedNonBlank && ctx.getImageData) {
+            try {
+              const px = ctx.getImageData(
+                Math.floor(targetDims.width / 2),
+                Math.floor(targetDims.height / 2),
+                1,
+                1,
+              ).data;
+              if ((px[0] || 0) + (px[1] || 0) + (px[2] || 0) > 6) {
+                paintedNonBlank = true;
+              }
+            } catch {
+              paintedNonBlank = true;
+            }
+          }
+          requestAnimationFrame(drawLoop);
+        };
+        requestAnimationFrame(drawLoop);
+
+        await new Promise<void>((resolve) => {
+          const limitMs = Math.min(durationSec, 20) * 1000 + 350;
+          const timer = setTimeout(() => {
+            video.pause();
+            resolve();
+          }, limitMs);
+          video.addEventListener(
+            "ended",
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true },
+          );
+        });
+        recorder.stop();
+        const outBlob = await donePromise;
+        if (outBlob.size > 4096 && paintedNonBlank) {
+          const outUrl = g.URL.createObjectURL(outBlob);
+          const isMp4 = mime.startsWith("video/mp4");
+          return {
+            uri: outUrl,
+            mimeType: isMp4 ? "video/mp4" : "video/webm",
+            extension: isMp4 ? "mp4" : "webm",
+            bytes: outBlob.size,
+            width: targetDims.width,
+            height: targetDims.height,
+            durationSec,
+            posterUri: posterEncoded.uri,
+            posterBytes: posterEncoded.bytes,
+            posterMimeType: posterEncoded.mimeType,
+            posterExtension: posterEncoded.extension,
+          };
+        }
+      }
+    }
+
+    const check = validateClipForUpload({
+      height: Math.min(srcW, srcH),
+      durationSec,
+      bytes: originalBytes,
+    });
+    if (!check.ok) {
+      throw new Error(
+        check.reason ??
+          "On browser/PWA, select a <=720p MP4/MOV clip under 12 MB (or upload directly from the Android app).",
+      );
+    }
+
+    const lowerMime = (input.mimeType ?? "").toLowerCase();
+    const mimeOut: PreparedClip["mimeType"] =
+      lowerMime === "video/quicktime"
+        ? "video/quicktime"
+        : lowerMime === "video/webm"
+          ? "video/webm"
+          : "video/mp4";
+    const extOut: PreparedClip["extension"] =
+      mimeOut === "video/quicktime" ? "mov" : mimeOut === "video/webm" ? "webm" : "mp4";
+
+    return {
+      uri: input.uri,
+      mimeType: mimeOut,
+      extension: extOut,
+      bytes: originalBytes,
+      width: targetDims.width,
+      height: targetDims.height,
+      durationSec,
+      posterUri: posterEncoded.uri,
+      posterBytes: posterEncoded.bytes,
+      posterMimeType: posterEncoded.mimeType,
+      posterExtension: posterEncoded.extension,
+    };
+  } finally {
+    if (mountedToBody) {
+      try {
+        g.document.body?.removeChild(video);
+      } catch {
+        // Ignore cleanup errors
       }
     }
   }
-
-  const check = validateClipForUpload({
-    height: Math.min(srcW, srcH),
-    durationSec,
-    bytes: originalBytes,
-  });
-  if (!check.ok) {
-    throw new Error(check.reason ?? "Clip exceeds upload cap.");
-  }
-
-  const lowerMime = (input.mimeType ?? "").toLowerCase();
-  const mimeOut: PreparedClip["mimeType"] =
-    lowerMime === "video/quicktime"
-      ? "video/quicktime"
-      : lowerMime === "video/webm"
-        ? "video/webm"
-        : "video/mp4";
-  const extOut: PreparedClip["extension"] =
-    mimeOut === "video/quicktime" ? "mov" : mimeOut === "video/webm" ? "webm" : "mp4";
-
-  return {
-    uri: input.uri,
-    mimeType: mimeOut,
-    extension: extOut,
-    bytes: originalBytes,
-    width: targetDims.width,
-    height: targetDims.height,
-    durationSec,
-    posterUri: posterEncoded.uri,
-    posterBytes: posterEncoded.bytes,
-    posterMimeType: posterEncoded.mimeType,
-    posterExtension: posterEncoded.extension,
-  };
 }
 
 /**
