@@ -108,12 +108,18 @@ export async function pickAndCompressClip(): Promise<PreparedClip | null> {
   });
   if (result.canceled || !result.assets?.[0]) return null;
   const asset = result.assets[0];
+  const rawDur = asset.duration;
+  const durationSec =
+    typeof rawDur === "number" && rawDur > 0 ? (rawDur > 300 ? rawDur / 1000 : rawDur) : undefined;
+  const guessedMime =
+    asset.mimeType ??
+    (asset.fileName?.toLowerCase().endsWith(".mov") ? "video/quicktime" : undefined);
   return compressClipForUpload({
     uri: asset.uri,
     width: asset.width,
     height: asset.height,
-    durationSec: asset.duration ? asset.duration / 1000 : undefined,
-    mimeType: asset.mimeType ?? undefined,
+    durationSec,
+    mimeType: guessedMime,
   });
 }
 

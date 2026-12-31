@@ -38,7 +38,7 @@ import { DemoProvider, useDemo } from "../lib/demo-store";
 import { useLiveUs } from "../lib/useLiveUs";
 import { ReduceMotionSync, useEntranceReady } from "../lib/motion";
 import { navigationThemes, useAppColorScheme } from "../lib/theme";
-import { getWarmItemSync, hydrateWarmStorage, setWarmItem } from "../lib/warmStorage";
+import { getWarmItemSync, setWarmItem } from "../lib/warmStorage";
 
 const THEME_PREF_KEY = "us.themePref.v1";
 
@@ -77,32 +77,21 @@ export const unstable_settings = {
 };
 
 function ThemePreferenceSync() {
-  const { state } = useDemo();
   const live = useLiveUs();
   const pref = live.isLive
-    ? live.spaceData?.preferences?.themePreference
-    : state.themePreference;
+    ? live.spaceData?.preferences?.themePreference ?? "light"
+    : "light";
 
   useEffect(() => {
-    hydrateWarmStorage([THEME_PREF_KEY], () => {
-      const cached = getWarmItemSync(THEME_PREF_KEY);
-      if (cached === "light" || cached === "dark" || cached === "auto") {
-        colorScheme.set(cached === "auto" ? "system" : cached);
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!pref) {
-      const cached = getWarmItemSync(THEME_PREF_KEY);
-      if (cached === "light" || cached === "dark" || cached === "auto") {
-        colorScheme.set(cached === "auto" ? "system" : cached);
-      }
+    if (live.isLoadingAuth) return;
+    if (live.isLive) {
+      setWarmItem(THEME_PREF_KEY, pref);
+      colorScheme.set(pref === "auto" ? "system" : pref);
       return;
     }
-    setWarmItem(THEME_PREF_KEY, pref);
-    colorScheme.set(pref === "auto" ? "system" : pref);
-  }, [pref]);
+    setWarmItem(THEME_PREF_KEY, "light");
+    colorScheme.set("light");
+  }, [live.isLive, live.isLoadingAuth, pref]);
 
   return null;
 }
@@ -120,7 +109,8 @@ export default function RootLayout() {
   useLayoutEffect(() => {
     // Native applies app.json's userInterfaceStyle itself; on web nothing reads it, so seed NativeWind's store.
     if (Platform.OS !== "web") return;
-    const cached = getWarmItemSync(THEME_PREF_KEY);
+    const hasWarmSession = Boolean(getWarmItemSync("us.warmSpaceSnapshot.v1"));
+    const cached = hasWarmSession ? getWarmItemSync(THEME_PREF_KEY) : "light";
     if (cached === "light" || cached === "dark" || cached === "auto") {
       colorScheme.set(cached === "auto" ? "system" : cached);
       return;

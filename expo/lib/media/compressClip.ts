@@ -30,6 +30,7 @@ interface DomVideo {
   paused: boolean;
   ended: boolean;
   setAttribute?: (k: string, v: string) => void;
+  load?: () => void;
   play: () => Promise<void>;
   pause: () => void;
   addEventListener: (ev: string, cb: () => void, opts?: { once?: boolean }) => void;
@@ -72,10 +73,10 @@ type DomWin = {
   };
 };
 
-async function measureUriBytes(uri: string): Promise<number> {
+async function inspectUriBlob(uri: string): Promise<{ bytes: number; mimeType: string }> {
   const res = await fetch(uri);
   const blob = await res.blob();
-  return blob.size;
+  return { bytes: blob.size, mimeType: blob.type || "" };
 }
 
 async function createFallbackPoster(): Promise<{
@@ -105,6 +106,10 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
   const g = globalThis as unknown as DomWin;
   if (!g.document || !g.URL) return null;
 
+  const { bytes: originalBytes, mimeType: blobMime } = await inspectUriBlob(input.uri);
+  const effectiveMime = (input.mimeType || blobMime || "").toLowerCase();
+  const isHttpUri = /^https?:/i.test(input.uri);
+
   const video = g.document.createElement("video") as DomVideo & { style?: Record<string, string> };
   video.muted = true;
   video.defaultMuted = true;
@@ -129,43 +134,97 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
   } catch {
     // Headless DOM without body
   }
-  video.crossOrigin = "anonymous";
+  if (isHttpUri) {
+    video.crossOrigin = "anonymous";
+  }
   video.src = input.uri;
+  video.load?.();
 
   try {
-    await new Promise<void>((resolve, reject) => {
+    const metaResult = await new Promise<"ready" | "timeout" | "error">((resolve) => {
       const timeout = setTimeout(() => {
         cleanup();
-        reject(new Error("Timed out reading video metadata — try an MP4 or MOV clip."));
-      }, 9000);
+        resolve("timeout");
+      }, 4200);
       const onLoaded = () => {
         cleanup();
-        resolve();
+        resolve("ready");
       };
       const onError = () => {
         cleanup();
-        reject(new Error("Could not decode this video format in browser. Try MP4 or MOV."));
+        resolve("error");
       };
       const cleanup = () => {
         clearTimeout(timeout);
+        video.removeEventListener("loadedmetadata", onLoaded);
         video.removeEventListener("loadeddata", onLoaded);
+        video.removeEventListener("canplay", onLoaded);
         video.removeEventListener("error", onError);
       };
+      video.addEventListener("loadedmetadata", onLoaded);
       video.addEventListener("loadeddata", onLoaded);
+      video.addEventListener("canplay", onLoaded);
       video.addEventListener("error", onError);
     });
 
-    const srcW = video.videoWidth || input.width || 720;
-    const srcH = video.videoHeight || input.height || 1280;
+    const fallbackW = input.width && input.width > 0 ? input.width : 720;
+    const fallbackH = input.height && input.height > 0 ? input.height : 1280;
+    const rawW = metaResult === "ready" && video.videoWidth > 0 ? video.videoWidth : fallbackW;
+    const rawH = metaResult === "ready" && video.videoHeight > 0 ? video.videoHeight : fallbackH;
+    const hasReliableDuration =
+      metaResult === "ready" && Number.isFinite(video.duration) && video.duration > 0;
     const durationSec = Math.max(
       1,
-      Math.min(MEDIA_CAPS.clip.maxDurationSec, Math.round(video.duration || input.durationSec || 5)),
+      Math.min(
+        MEDIA_CAPS.clip.maxDurationSec,
+        Math.round(hasReliableDuration ? video.duration : (input.durationSec ?? 10)),
+      ),
     );
-    const shortEdge = Math.min(srcW, srcH);
-    const originalBytes = await measureUriBytes(input.uri);
+    const shortEdge = Math.min(rawW, rawH);
     const alreadyCompact =
       shortEdge <= MEDIA_CAPS.clip.maxHeightPx && originalBytes <= MEDIA_CAPS.clip.maxUploadBytes;
 
+    // On iOS Safari / PWA, off-screen HEVC/MOV metadata probes may time out or skip decode even for valid clips <= 12 MB.
+    if (metaResult !== "ready") {
+      if (originalBytes <= MEDIA_CAPS.clip.maxUploadBytes) {
+        const poster = await createFallbackPoster();
+        const cappedDims =
+          shortEdge > MEDIA_CAPS.clip.maxHeightPx
+            ? computeResizeDimensions(
+                rawW,
+                rawH,
+                Math.round((Math.max(rawW, rawH) * MEDIA_CAPS.clip.maxHeightPx) / shortEdge),
+              )
+            : { width: rawW, height: rawH };
+        const mimeOut: PreparedClip["mimeType"] =
+          effectiveMime.includes("quicktime") || effectiveMime.includes("mov")
+            ? "video/quicktime"
+            : effectiveMime.includes("webm")
+              ? "video/webm"
+              : "video/mp4";
+        const extOut: PreparedClip["extension"] =
+          mimeOut === "video/quicktime" ? "mov" : mimeOut === "video/webm" ? "webm" : "mp4";
+        return {
+          uri: input.uri,
+          mimeType: mimeOut,
+          extension: extOut,
+          bytes: originalBytes,
+          width: cappedDims.width,
+          height: cappedDims.height,
+          durationSec,
+          posterUri: poster.uri,
+          posterBytes: poster.bytes,
+          posterMimeType: poster.mimeType,
+          posterExtension: poster.extension,
+        };
+      }
+      throw new Error(
+        "This video is over 12 MB and browser couldn't compress it automatically — trim it shorter or pick a clip under 12 MB.",
+      );
+    }
+
+    const srcW = rawW;
+    const srcH = rawH;
     const capShortEdge = alreadyCompact ? MEDIA_CAPS.clip.maxHeightPx : MEDIA_CAPS.clip.webTargetShortEdgePx;
     const targetDims =
       shortEdge > capShortEdge
@@ -176,9 +235,9 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
           )
         : { width: srcW, height: srcH };
 
-    video.currentTime = Math.min(0.25, Math.max(0, durationSec / 4));
+    video.currentTime = Math.min(0.25, Math.max(0.05, durationSec / 4));
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 450);
+      const timer = setTimeout(resolve, 650);
       video.addEventListener(
         "seeked",
         () => {
@@ -189,18 +248,33 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
       );
     });
 
-    const posterCanvas = g.document.createElement("canvas") as DomCanvas;
-    const posterDims = computeResizeDimensions(targetDims.width, targetDims.height, 360);
-    posterCanvas.width = posterDims.width;
-    posterCanvas.height = posterDims.height;
-    const pCtx = posterCanvas.getContext("2d");
-    pCtx?.drawImage(video, 0, 0, posterDims.width, posterDims.height);
-    const posterDataUrl = posterCanvas.toDataURL("image/jpeg", 0.78);
-    const posterEncoded = await encodeCompactFormat(
-      posterDataUrl,
-      [],
-      MEDIA_CAPS.photo.thumbQuality,
-    );
+    let posterEncoded: Awaited<ReturnType<typeof createFallbackPoster>>;
+    try {
+      const posterCanvas = g.document.createElement("canvas") as DomCanvas;
+      const posterDims = computeResizeDimensions(targetDims.width, targetDims.height, 360);
+      posterCanvas.width = posterDims.width;
+      posterCanvas.height = posterDims.height;
+      const pCtx = posterCanvas.getContext("2d");
+      pCtx?.drawImage(video, 0, 0, posterDims.width, posterDims.height);
+      const posterDataUrl = posterCanvas.toDataURL("image/jpeg", 0.78);
+      if (posterDataUrl && posterDataUrl.length > 220) {
+        const out = await encodeCompactFormat(
+          posterDataUrl,
+          [],
+          MEDIA_CAPS.photo.thumbQuality,
+        );
+        posterEncoded = {
+          uri: out.uri,
+          bytes: out.bytes,
+          mimeType: out.mimeType,
+          extension: out.extension,
+        };
+      } else {
+        posterEncoded = await createFallbackPoster();
+      }
+    } catch {
+      posterEncoded = await createFallbackPoster();
+    }
 
     // Transcode on web ONLY when resolution exceeds 720p or file exceeds 12 MB, AND verify real painted frames (never black).
     if (!alreadyCompact && g.MediaRecorder && g.Blob) {
@@ -320,7 +394,7 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
       );
     }
 
-    const lowerMime = (input.mimeType ?? "").toLowerCase();
+    const lowerMime = effectiveMime;
     const mimeOut: PreparedClip["mimeType"] =
       lowerMime === "video/quicktime"
         ? "video/quicktime"
@@ -371,7 +445,7 @@ export async function compressClipForUpload(input: {
     if (webPrepared) return webPrepared;
   }
 
-  const bytes = await measureUriBytes(input.uri);
+  const { bytes } = await inspectUriBlob(input.uri);
   const srcW = input.width ?? 720;
   const srcH = input.height ?? 1280;
   const shortEdge = Math.min(srcW, srcH);

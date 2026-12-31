@@ -379,7 +379,7 @@ const initialState: DemoState = {
   },
   themePreference: (() => {
     const saved = getWarmItemSync("us.themePref.v1");
-    return saved === "light" || saved === "dark" || saved === "auto" ? saved : "auto";
+    return saved === "light" || saved === "dark" || saved === "auto" ? saved : "light";
   })(),
   profiles: {
     manthan: {
