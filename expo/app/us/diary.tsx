@@ -266,7 +266,9 @@ export default function OurDiaryScreen() {
 
   const entries: DiaryDisplayItem[] = useMemo(() => {
     if (isLive) {
-      return (liveEntries ?? []).map((e) => ({
+      return (liveEntries ?? [])
+        .filter((e) => e.sourceKind !== "clip")
+        .map((e) => ({
         id: e.id,
         rawId: e.rawId,
         sourceTable: e.sourceTable,
@@ -1361,7 +1363,6 @@ export default function OurDiaryScreen() {
               {(
                 [
                   ["photo", "Photo"],
-                  ["clip", "Video"],
                   ["voice", "Voice"],
                   ["note", "Note"],
                 ] as [ComposeMode, string][]

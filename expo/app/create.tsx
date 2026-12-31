@@ -26,8 +26,8 @@ const PETAL_ACTIONS: {
   route: string;
   angleDeg: number;
 }[] = [
-  { title: "Photo", caption: "Add moment", icon: "photo.on.rectangle", route: "/memories/add?mode=photo", angleDeg: -90 },
-  { title: "Reel", caption: "Short clip", icon: "play.rectangle.fill", route: "/memories/add?mode=clip", angleDeg: -30 },
+  { title: "Photo", caption: "Add moment", icon: "photo.on.rectangle", route: "/memories/add", angleDeg: -90 },
+  { title: "Memories", caption: "Reel view", icon: "sparkles", route: "/memories/clips", angleDeg: -30 },
   { title: "Diary", caption: "Write a page", icon: "book", route: "/us/diary", angleDeg: 30 },
   { title: "Letter", caption: "Seal a note", icon: "envelope.fill", route: "/letters/compose", angleDeg: 90 },
   { title: "Doodle", caption: "Draw together", icon: "pencil.tip", route: "/us/doodle", angleDeg: 150 },

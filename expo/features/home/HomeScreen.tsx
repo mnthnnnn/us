@@ -895,7 +895,7 @@ export function HomeScreen() {
           <View className="flex-row gap-2.5">
             <SpringPressable
               containerStyle={{ flex: 1 }}
-              onPress={() => router.push("/memories/add?mode=photo")}
+              onPress={() => router.push("/memories/add")}
               pressScale={0.96}
               className="min-h-[46px] flex-row items-center justify-center gap-2 overflow-hidden rounded-full"
             >
@@ -906,12 +906,12 @@ export function HomeScreen() {
                 style={StyleSheet.absoluteFill}
               />
               <SymbolView {...symbolProps("photo")} size={15} tintColor="#FFF8F0" />
-              <Text className="text-[13.5px] font-semibold text-[#FFF8F0]">Post photo</Text>
+              <Text className="text-[13.5px] font-semibold text-[#FFF8F0]">Add photo</Text>
             </SpringPressable>
 
             <SpringPressable
               containerStyle={{ flex: 1 }}
-              onPress={() => router.push("/memories/add?mode=clip")}
+              onPress={() => router.push("/memories/clips")}
               pressScale={0.96}
               className="min-h-[46px] flex-row items-center justify-center gap-2 overflow-hidden rounded-full"
             >
@@ -921,8 +921,8 @@ export function HomeScreen() {
                 end={{ x: 1, y: 1 }}
                 style={StyleSheet.absoluteFill}
               />
-              <SymbolView {...symbolProps("play.fill")} size={15} tintColor="#FFF8F0" />
-              <Text className="text-[13.5px] font-semibold text-[#FFF8F0]">Post Reel</Text>
+              <SymbolView {...symbolProps("sparkles")} size={15} tintColor="#FFF8F0" />
+              <Text className="text-[13.5px] font-semibold text-[#FFF8F0]">Reel view</Text>
             </SpringPressable>
           </View>
         </GlassSheet>

@@ -112,7 +112,7 @@ export function MemoriesScreen() {
     live.spaceId ? { spaceId: live.spaceId } : "skip",
   );
 
-  const liveClipsPaginated = { results: liveMedia.clips };
+  const liveClipsPaginated = { results: [] as never[] };
   const toggleFavLive = useMutation(api.memories.toggleMemoryFavourite);
   const reactLive = useMutation(api.memories.toggleMemoryReaction);
   const addNoteLive = useMutation(api.memories.addMemoryNote);
@@ -150,7 +150,10 @@ export function MemoriesScreen() {
   }, [isLive, live.homeSummary?.tabBadges?.memories, live.spaceId, markTabViewed]);
 
   const rawLiveList = useMemo(
-    () => (filter === "on_this_day" ? liveOnThisDay ?? [] : activeMemoriesResults),
+    () =>
+      (filter === "on_this_day" ? liveOnThisDay ?? [] : activeMemoriesResults).filter(
+        (m) => m.kind !== "clip",
+      ),
     [activeMemoriesResults, filter, liveOnThisDay],
   );
   const memoriesStillLoading =
@@ -245,6 +248,13 @@ export function MemoriesScreen() {
 
   const activeLightboxSample =
     !isLive && lightboxIdx !== null ? sampleFiltered[lightboxIdx] ?? null : null;
+  const activeLightboxLive =
+    isLive && lightboxIdx !== null ? liveList[lightboxIdx] ?? null : null;
+  const activeLightboxLiveUrl = activeLightboxLive
+    ? (activeLightboxLive.r2Key && r2Urls[activeLightboxLive.r2Key]) ||
+      (activeLightboxLive.thumbR2Key && r2Urls[activeLightboxLive.thumbR2Key]) ||
+      null
+    : null;
 
   return (
     <PaperPage tone="dusk">
@@ -254,7 +264,7 @@ export function MemoriesScreen() {
             <View className="mb-1.5 flex-row items-center gap-2">
               <PairMark size={20} />
               <Text className="text-[12px] font-semibold tracking-[0.4px] text-muted-foreground">
-                Manthan & Saee
+                {live.selfName || "Manthan"} & {live.partnerName || "Saee"}
               </Text>
             </View>
             <Text className="font-display text-[34px] leading-[40px] tracking-[-0.6px] text-foreground">
@@ -268,7 +278,7 @@ export function MemoriesScreen() {
             <GlassIconButton
               icon="plus"
               size={42}
-              accessibilityLabel="Add photo or clip"
+              accessibilityLabel="Add memory photo"
               onPress={() => router.push("/memories/add")}
             />
             <GlassIconButton
@@ -287,34 +297,48 @@ export function MemoriesScreen() {
         </View>
       </Animated.View>
 
-      {/* Clean 2-Option Switcher: Memories (grid/moments) · Reels (photos + videos) */}
+      {/* Clean View Switcher inside Memories: Grid · Cards · Reel view (photos only) */}
       <Animated.View entering={enter(0)} style={{ marginBottom: 18 }}>
         <GlassSheet className="flex-row items-center gap-1.5 p-1.5" style={{ borderRadius: 999 }}>
-          <SpringPressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: true }}
-            onPress={() => {}}
-            pressScale={0.96}
-            containerStyle={{ flex: 1 }}
-            className="min-h-[40px] items-center justify-center overflow-hidden rounded-full"
-          >
-            <LinearGradient
-              colors={[...gradients.rosePeach]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-            <Text className="text-[13px] font-semibold text-[#FFF8F0]">Memories</Text>
-          </SpringPressable>
-          <SpringPressable
-            accessibilityRole="tab"
-            onPress={() => router.push("/memories/clips")}
-            pressScale={0.96}
-            containerStyle={{ flex: 1 }}
-            className="min-h-[40px] items-center justify-center rounded-full"
-          >
-            <Text className="text-[13px] font-semibold text-foreground">Reels</Text>
-          </SpringPressable>
+          {(
+            [
+              { key: "grid", label: "Grid", active: viewMode === "grid" },
+              { key: "cards", label: "Cards", active: viewMode === "timeline" },
+              { key: "reel", label: "Reel view", active: false },
+            ] as const
+          ).map((opt) => (
+            <SpringPressable
+              key={opt.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: opt.active }}
+              onPress={() => {
+                if (opt.key === "reel") {
+                  router.push("/memories/clips");
+                  return;
+                }
+                setViewMode(opt.key === "grid" ? "grid" : "timeline");
+              }}
+              pressScale={0.96}
+              containerStyle={{ flex: 1 }}
+              className="min-h-[40px] items-center justify-center overflow-hidden rounded-full"
+            >
+              {opt.active ? (
+                <LinearGradient
+                  colors={[...gradients.rosePeach]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : null}
+              <Text
+                className={`text-[13px] font-semibold ${
+                  opt.active ? "text-[#FFF8F0]" : "text-foreground"
+                }`}
+              >
+                {opt.label}
+              </Text>
+            </SpringPressable>
+          ))}
         </GlassSheet>
       </Animated.View>
 
@@ -383,11 +407,137 @@ export function MemoriesScreen() {
               ) : (
                 <EmptyInvitation
                   title="Nothing on this shelf yet"
-                  message="Add a photo, short clip, or shared link card from today."
+                  message="Add a photo or shared note from today."
                   actionLabel="Add a memory"
                   onAction={() => router.push("/memories/add")}
                 />
               )
+            ) : viewMode === "grid" ? (
+              <View className="gap-4">
+                {liveList[0] ? (
+                  <GlassSheet className="overflow-hidden p-0" style={{ padding: 0, borderRadius: 26 }}>
+                    <SpringPressable
+                      onPress={() => setLightboxIdx(0)}
+                      pressScale={0.985}
+                      className="overflow-hidden"
+                      style={{ height: 220 }}
+                    >
+                      <DuskPhotoFrame
+                        source={
+                          (liveList[0].r2Key && r2Urls[liveList[0].r2Key]) ||
+                          (liveList[0].thumbR2Key && r2Urls[liveList[0].thumbR2Key])
+                            ? {
+                                uri: (liveList[0].r2Key && r2Urls[liveList[0].r2Key]) ||
+                                  (liveList[0].thumbR2Key && r2Urls[liveList[0].thumbR2Key]) ||
+                                  "",
+                              }
+                            : null
+                        }
+                        previewKey="memory"
+                        previewIndex={0}
+                        style={StyleSheet.absoluteFill}
+                      />
+                      <LinearGradient
+                        colors={["rgba(27,12,32,0.08)", "rgba(27,12,32,0.12)", "rgba(27,12,32,0.68)"]}
+                        locations={[0, 0.52, 1]}
+                        style={StyleSheet.absoluteFill}
+                      />
+                      <View className="flex-1 justify-between p-3.5">
+                        <View
+                          className="self-start rounded-full px-3 py-1.5"
+                          style={{
+                            backgroundColor: "rgba(255,248,240,0.88)",
+                            borderWidth: 1,
+                            borderColor: "rgba(255,255,255,0.96)",
+                          }}
+                        >
+                          <Text className="text-[11.5px] font-semibold text-[#3D1E3A]">
+                            ✦ Latest Memory
+                          </Text>
+                        </View>
+                        <View className="flex-row items-end justify-between gap-2">
+                          <View className="flex-1 pr-2">
+                            <Text className="font-display text-[20px] leading-6 text-[#FFF8F0]" numberOfLines={1}>
+                              {liveList[0].title}
+                            </Text>
+                            <Text className="text-[12.5px] text-[#FFF8F0]/85" numberOfLines={1}>
+                              {liveList[0].caption}
+                            </Text>
+                          </View>
+                          <GlassPill
+                            onPress={(e) => {
+                              e.stopPropagation?.();
+                              router.push("/memories/clips");
+                            }}
+                            className="min-h-[34px] px-3 py-1"
+                          >
+                            <Text className="text-[11.5px] font-semibold text-[#FFF8F0]">Reel view ›</Text>
+                          </GlassPill>
+                        </View>
+                      </View>
+                    </SpringPressable>
+                  </GlassSheet>
+                ) : null}
+
+                <View className="flex-row items-baseline justify-between pt-1">
+                  <View className="flex-row items-baseline gap-2.5">
+                    <Text className="font-display text-[22px] text-foreground">All Photos</Text>
+                    <Text className="text-[12.5px] font-medium text-muted-foreground" style={tabularNums}>
+                      {liveList.length} {liveList.length === 1 ? "moment" : "moments"}
+                    </Text>
+                  </View>
+                  <SpringPressable onPress={() => setViewMode("timeline")} pressScale={0.94}>
+                    <Text className="text-[12.5px] font-medium text-muted-foreground">
+                      Cards ›
+                    </Text>
+                  </SpringPressable>
+                </View>
+
+                <View className="flex-row flex-wrap">
+                  {liveList.map((item, idx) => {
+                    const thumb =
+                      (item.thumbR2Key && r2Urls[item.thumbR2Key]) ||
+                      (item.r2Key && r2Urls[item.r2Key]);
+                    return (
+                      <View key={item._id} style={{ width: "33.333%", padding: 3.5 }}>
+                        <SpringPressable
+                          onPress={() => setLightboxIdx(idx)}
+                          pressScale={0.94}
+                          className="overflow-hidden"
+                          style={{
+                            aspectRatio: 0.88,
+                            borderRadius: 14,
+                            borderWidth: 1,
+                            borderColor: dark ? "rgba(255,224,236,0.16)" : "rgba(255,255,255,0.85)",
+                          }}
+                        >
+                          <DuskPhotoFrame
+                            source={thumb ? { uri: thumb } : null}
+                            previewKey="memory"
+                            previewIndex={idx}
+                            style={StyleSheet.absoluteFill}
+                          />
+                          {item.isFavourite ? (
+                            <View className="absolute right-2 top-2 h-6 w-6 items-center justify-center rounded-full bg-black/45">
+                              <SymbolView {...symbolProps("heart.fill")} size={11} tintColor={colors.roseGlow} />
+                            </View>
+                          ) : null}
+                        </SpringPressable>
+                      </View>
+                    );
+                  })}
+                </View>
+                {filter !== "on_this_day" && activeMemoriesStatus === "CanLoadMore" ? (
+                  <QuietAction
+                    label="Load earlier memories"
+                    onPress={() =>
+                      usingWarmAll
+                        ? liveMedia.loadMoreMemories(20)
+                        : filteredMemoriesPaginated.loadMore(20)
+                    }
+                  />
+                ) : null}
+              </View>
             ) : (
               <View className="gap-4">
                 {liveList.map((item, idx) => {
@@ -432,26 +582,6 @@ export function MemoriesScreen() {
                               locations={[0.35, 0.72, 1]}
                               style={StyleSheet.absoluteFill}
                             />
-                            {item.kind === "clip" ? (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={`Watch clip uploaded by ${addedByLabel}`}
-                                onPress={() => {
-                                  tick();
-                                  router.push("/memories/clips");
-                                }}
-                                className="absolute left-3.5 top-3.5 flex-row items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5"
-                              >
-                                <SymbolView
-                                  {...symbolProps("play.fill")}
-                                  size={12}
-                                  tintColor="#FFF8F0"
-                                />
-                                <Text className="text-[11.5px] font-semibold text-[#FFF8F0]">
-                                  Watch clip · By {addedByLabel}
-                                </Text>
-                              </Pressable>
-                            ) : null}
                             {item.authorId === live.userId ? (
                               <View className="absolute right-3.5 top-3.5 flex-row items-center gap-2">
                                 <SpringPressable
@@ -567,13 +697,6 @@ export function MemoriesScreen() {
                             Kept in {collectionLabel} · by {addedByLabel}
                           </Text>
                           <View className="flex-row gap-2">
-                            {item.kind === "clip" ? (
-                              <QuietAction
-                                label="Watch clip"
-                                icon="play.fill"
-                                onPress={() => router.push("/memories/clips")}
-                              />
-                            ) : null}
                             <QuietAction
                               label={item.isFavourite ? "Favourited" : "Favourite"}
                               icon={item.isFavourite ? "heart.fill" : "heart"}
@@ -1040,7 +1163,7 @@ export function MemoriesScreen() {
           <View className="flex-1 pr-2">
             <Text className="font-display text-[18px] text-foreground">Share-sheet import</Text>
             <Text className="text-[13px] leading-5 text-muted-foreground">
-              Save a reel, song, or link as a clean card with a note.
+              Save a song, post, or link as a clean card with a note.
             </Text>
           </View>
           <QuietAction label="Import" icon="square.and.arrow.down" onPress={() => router.push("/import")} />
@@ -1049,29 +1172,38 @@ export function MemoriesScreen() {
           <View className="flex-1 pr-2">
             <Text className="font-display text-[18px] text-foreground">Upload queue</Text>
             <Text className="text-[13px] leading-5 text-muted-foreground">
-              Resumable photo and clip uploads
+              Resumable photo uploads
             </Text>
           </View>
           <QuietAction label="View" icon="icloud.and.arrow.up" onPress={() => router.push("/memories/upload-queue")} />
         </UsCard>
       </View>
 
-      {/* Immersive Lightbox Viewer Modal */}
+      {/* Immersive Lightbox Viewer Modal (Live + Sample) */}
       <Modal
-        visible={Boolean(activeLightboxSample)}
+        visible={Boolean(activeLightboxSample || activeLightboxLive)}
         transparent
         animationType="fade"
         onRequestClose={() => setLightboxIdx(null)}
       >
-        {activeLightboxSample && lightboxIdx !== null ? (
+        {(activeLightboxSample || activeLightboxLive) && lightboxIdx !== null ? (
           <View className="flex-1 bg-[#160A1E]">
             <Pressable
               className="flex-1"
               onPress={() => {
                 const now = Date.now();
-                if (now - lastTapRef.current < 280) {
-                  impact();
+                if (now - lastTapRef.current < 260) {
+                  heartBurstHaptic();
+                  playSoundCue("petal");
                   setLightboxHeart((k) => k + 1);
+                  if (activeLightboxLive && live.spaceId) {
+                    void toggleFavLive({
+                      spaceId: live.spaceId,
+                      memoryId: activeLightboxLive._id,
+                    }).catch(() => {});
+                  } else if (activeLightboxSample) {
+                    toggleMemoryFavourite(activeLightboxSample.id);
+                  }
                   lastTapRef.current = 0;
                   return;
                 }
@@ -1079,10 +1211,16 @@ export function MemoriesScreen() {
               }}
             >
               <DuskPhotoFrame
-                source={activeLightboxSample.localUri ? { uri: activeLightboxSample.localUri } : null}
+                source={
+                  activeLightboxLiveUrl
+                    ? { uri: activeLightboxLiveUrl }
+                    : activeLightboxSample?.localUri
+                      ? { uri: activeLightboxSample.localUri }
+                      : null
+                }
                 previewKey="memory"
-                previewIndex={activeLightboxSample.previewIndex}
-                blurDataUrl={activeLightboxSample.blurDataUrl}
+                previewIndex={activeLightboxSample?.previewIndex ?? lightboxIdx}
+                blurDataUrl={activeLightboxSample?.blurDataUrl}
                 style={StyleSheet.absoluteFill}
               />
               <HeartBurstOverlay triggerKey={lightboxHeart} />
@@ -1096,22 +1234,22 @@ export function MemoriesScreen() {
                 <Text className="text-[13px] font-semibold text-[#FFF8F0]">Close</Text>
               </GlassPill>
               <Text className="text-[12px] font-medium text-[#FFF8F0]" style={tabularNums}>
-                {lightboxIdx + 1} / {sampleFiltered.length}
+                {lightboxIdx + 1} / {isLive ? liveList.length : sampleFiltered.length}
               </Text>
               <View className="flex-row gap-2">
                 <GlassPill
-                  onPress={() =>
-                    setLightboxIdx(
-                      (lightboxIdx - 1 + sampleFiltered.length) % sampleFiltered.length,
-                    )
-                  }
+                  onPress={() => {
+                    const total = isLive ? liveList.length : sampleFiltered.length;
+                    if (total > 0) setLightboxIdx((lightboxIdx - 1 + total) % total);
+                  }}
                 >
                   <SymbolView {...symbolProps("chevron.left")} size={14} tintColor="#FFF8F0" />
                 </GlassPill>
                 <GlassPill
-                  onPress={() =>
-                    setLightboxIdx((lightboxIdx + 1) % sampleFiltered.length)
-                  }
+                  onPress={() => {
+                    const total = isLive ? liveList.length : sampleFiltered.length;
+                    if (total > 0) setLightboxIdx((lightboxIdx + 1) % total);
+                  }}
                 >
                   <SymbolView {...symbolProps("chevron.right")} size={14} tintColor="#FFF8F0" />
                 </GlassPill>
@@ -1124,13 +1262,15 @@ export function MemoriesScreen() {
             >
               <GlassSheet className="p-4">
                 <Text className="text-[11px] font-semibold tracking-[1.4px] text-marigold" style={tabularNums}>
-                  {activeLightboxSample.collection.toUpperCase()} · {activeLightboxSample.dateLabel.toUpperCase()}
+                  {activeLightboxLive
+                    ? new Date(activeLightboxLive.takenAt).toLocaleDateString().toUpperCase()
+                    : `${activeLightboxSample?.collection.toUpperCase()} · ${activeLightboxSample?.dateLabel.toUpperCase()}`}
                 </Text>
                 <Text className="mt-1 font-display text-[22px] text-[#FFF8F0]">
-                  {activeLightboxSample.title}
+                  {activeLightboxLive ? activeLightboxLive.title : activeLightboxSample?.title}
                 </Text>
                 <Text className="mt-1 text-[14px] text-[#FFF8F0]/85">
-                  {activeLightboxSample.caption}
+                  {activeLightboxLive ? activeLightboxLive.caption : activeLightboxSample?.caption}
                 </Text>
               </GlassSheet>
             </View>

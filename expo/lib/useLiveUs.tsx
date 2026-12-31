@@ -48,13 +48,6 @@ function useChatPaginatedQuery(spaceId: Id<"spaces"> | undefined) {
     { initialNumItems: 12 },
   );
 }
-function useClipsPaginatedQuery(spaceId: Id<"spaces"> | undefined) {
-  return usePaginatedQuery(
-    api.memories.listClips,
-    spaceId ? { spaceId } : "skip",
-    { initialNumItems: 20 },
-  );
-}
 function useMemoriesPaginatedQuery(spaceId: Id<"spaces"> | undefined) {
   return usePaginatedQuery(
     api.memories.listMemories,
@@ -171,9 +164,6 @@ const LiveChatContext = createContext<LiveChatContextValue>({
 });
 
 export interface LiveMediaContextValue {
-  clips: ReturnType<typeof useClipsPaginatedQuery>["results"];
-  clipsStatus: ReturnType<typeof useClipsPaginatedQuery>["status"];
-  loadMoreClips: ReturnType<typeof useClipsPaginatedQuery>["loadMore"];
   memories: ReturnType<typeof useMemoriesPaginatedQuery>["results"];
   memoriesStatus: ReturnType<typeof useMemoriesPaginatedQuery>["status"];
   loadMoreMemories: ReturnType<typeof useMemoriesPaginatedQuery>["loadMore"];
@@ -184,9 +174,6 @@ export interface LiveMediaContextValue {
 }
 
 const defaultLiveMediaValue: LiveMediaContextValue = {
-  clips: [],
-  clipsStatus: "Exhausted",
-  loadMoreClips: () => {},
   memories: [],
   memoriesStatus: "Exhausted",
   loadMoreMemories: () => {},
@@ -205,26 +192,22 @@ function LiveMediaBridge({
   spaceId: Id<"spaces"> | undefined;
   children: ReactNode;
 }) {
-  // Keep Clips, Memories, Letters, and Diary warm across navigation so Reels/Memories/Diary render at 0ms.
-  const clipsPaginated = useClipsPaginatedQuery(spaceId);
+  // Keep Memories, Letters, and Diary warm across navigation so photo shelves & Diary render at 0ms.
   const memoriesPaginated = useMemoriesPaginatedQuery(spaceId);
   const lettersPaginated = useLettersPaginatedQuery(spaceId);
   const diaryEntries = useDiaryUnifiedQuery(spaceId);
 
   const warmMediaKeys = useMemo(() => {
     if (!spaceId) return [];
-    return [
-      ...clipsPaginated.results.slice(0, 8).flatMap((c) => [c.posterR2Key, c.r2Key]),
-      ...memoriesPaginated.results.slice(0, 12).flatMap((m) => [m.thumbR2Key, m.r2Key]),
-    ];
-  }, [clipsPaginated.results, memoriesPaginated.results, spaceId]);
+    return memoriesPaginated.results
+      .filter((m) => m.kind !== "clip")
+      .slice(0, 18)
+      .flatMap((m) => [m.thumbR2Key, m.r2Key]);
+  }, [memoriesPaginated.results, spaceId]);
   useR2Urls(spaceId, warmMediaKeys);
 
   const value = useMemo<LiveMediaContextValue>(
     () => ({
-      clips: clipsPaginated.results,
-      clipsStatus: clipsPaginated.status,
-      loadMoreClips: clipsPaginated.loadMore,
       memories: memoriesPaginated.results,
       memoriesStatus: memoriesPaginated.status,
       loadMoreMemories: memoriesPaginated.loadMore,
@@ -234,9 +217,6 @@ function LiveMediaBridge({
       diaryEntries,
     }),
     [
-      clipsPaginated.loadMore,
-      clipsPaginated.results,
-      clipsPaginated.status,
       diaryEntries,
       lettersPaginated.loadMore,
       lettersPaginated.results,

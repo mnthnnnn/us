@@ -179,7 +179,7 @@ export default function OnboardingWelcomeScreen() {
             {[
               "1. Unlock your shared space with a single-use invite token.",
               "2. Answer today’s daily question and watch both circles meet.",
-              "3. Browse your private Memories shelf and Reels together.",
+              "3. Browse your private Memories shelf in grid, card, or reel view.",
               "4. Set gentle quiet hours and lock-screen privacy.",
             ].map((step) => (
               <Text key={step} className="text-[14.5px] leading-6 text-foreground">
