@@ -45,6 +45,18 @@ export default defineSchema({
     moodWeatherExpiresAt: v.optional(v.number()),
     lastEditedByName: v.optional(v.string()),
     lastEditedAt: v.optional(v.number()),
+    customTags: v.optional(v.array(v.string())),
+    partnerPreset: v.optional(
+      v.object({
+        displayName: v.optional(v.string()),
+        nickname: v.optional(v.string()),
+        bio: v.optional(v.string()),
+        birthday: v.optional(v.string()),
+        favoriteColor: v.optional(v.string()),
+        avatarR2Key: v.optional(v.string()),
+        updatedAt: v.number(),
+      }),
+    ),
     createdBy: v.id("users"),
     createdAt: v.number(),
   }).index("by_created_by", ["createdBy"]),

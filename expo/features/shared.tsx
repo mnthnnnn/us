@@ -998,54 +998,9 @@ export function PaperPage({
   );
 }
 
-export function SampleToggle({ onPress }: { onPress?: () => void }) {
-  const { state } = useDemo();
-  const live = useLiveUs();
-  const router = useRouter();
-  const colors = useThemeColors();
-  const dark = useAppColorScheme() === "dark";
-  if (live.isLive) return null;
-  if (!state.examplesVisible) return null;
-  return (
-    <View
-      className="mb-3.5 gap-2 rounded-[22px] px-4 py-3"
-      style={{
-        backgroundColor: dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.72)",
-        borderWidth: 1,
-        borderColor: dark ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.92)",
-      }}
-    >
-      <View className="flex-row items-center gap-2">
-        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.marigold }} />
-        <Text className="flex-1 text-[12px] font-semibold text-foreground" numberOfLines={2}>
-          {live.isAuthenticated
-            ? "Almost live · Create or join your shared space to sync across browsers & phones"
-            : "Sample preview (this browser only) · Sign in on two browsers to call, chat & sync live"}
-        </Text>
-      </View>
-      <View className="flex-row gap-2">
-        <Pressable
-          accessibilityRole="button"
-          onPress={onPress ?? (() => router.push("/onboarding/create-space"))}
-          className="flex-1 items-center rounded-full bg-primary py-1.5"
-        >
-          <Text className="text-[11.5px] font-semibold text-white">
-            {live.isAuthenticated ? "Finish Space" : "Create / Sign in"}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push("/onboarding/accept")}
-          className="flex-1 items-center rounded-full py-1.5"
-          style={{
-            backgroundColor: dark ? "rgba(255,255,255,0.12)" : "rgba(255,217,226,0.55)",
-          }}
-        >
-          <Text className="text-[11.5px] font-semibold text-foreground">Join with Invite</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
+export function SampleToggle(_props: { onPress?: () => void }) {
+  // Sample/demo preview mode has been removed from production UI; signed-out visitors enter directly on Home.
+  return null;
 }
 
 export function AppBack({ label = "Back", onPress }: { label?: string; onPress?: () => void }) {

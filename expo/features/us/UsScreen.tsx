@@ -12,7 +12,6 @@ import {
   ListRow,
   PairMark,
   PaperPage,
-  SampleToggle,
   SectionHeading,
   UsBrandLogo,
   UsCard,
@@ -153,8 +152,6 @@ export function UsScreen() {
           Made by Manthan. Only for us.
         </Text>
       </Animated.View>
-
-      <SampleToggle />
 
       {/* 29 June 2026 Days Counter Card */}
       <Animated.View entering={enter(0)} style={{ marginBottom: 24 }}>

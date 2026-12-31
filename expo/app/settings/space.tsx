@@ -40,6 +40,8 @@ export default function SharedSpaceSettingsScreen() {
 
   const updateShared = useMutation(api.spaces.updateSharedSettings);
   const updatePrefs = useMutation(api.spaces.updatePreferences);
+  const presetPartnerMutation = useMutation(api.spaces.presetPartnerSeat);
+  const updateSpaceTagsMutation = useMutation(api.spaces.updateSpaceTags);
   const updateWelcomeMutation = useMutation(api.spaces.updateWelcomeConfig);
   const scheduleSurpriseMutation = useMutation(api.spaces.scheduleSurprisePopup);
   const surprises = useQuery(
@@ -47,6 +49,23 @@ export default function SharedSpaceSettingsScreen() {
     isLive && live.spaceId ? { spaceId: live.spaceId } : "skip",
   );
   const uploadClient = useR2UploadClient(live.spaceId);
+
+  const memberCount = live.spaceData?.memberCount ?? 1;
+  const preset = live.spaceData?.partnerPreset;
+  const [presetName, setPresetName] = useState(preset?.displayName ?? "Saee");
+  const [presetNick, setPresetNick] = useState(preset?.nickname ?? "");
+  const [presetBio, setPresetBio] = useState(preset?.bio ?? "");
+  const [presetColor, setPresetColor] = useState(preset?.favoriteColor ?? "#E86A92");
+  const [presetSaved, setPresetSaved] = useState(false);
+  const [newTagText, setNewTagText] = useState("");
+  const currentTags = live.spaceData?.space?.customTags ?? [
+    "Us",
+    "Trips",
+    "Home",
+    "Everyday",
+    "Celebrations",
+    "Milestone",
+  ];
 
   const initialSpaceName = isLive ? live.spaceData?.space?.name ?? "Us" : state.sharedSettings.spaceName;
   const initialStartDate = isLive
@@ -466,6 +485,132 @@ export default function SharedSpaceSettingsScreen() {
           ) : null}
         </View>
       </UsCard>
+
+      {isLive && live.spaceId ? (
+        <>
+          <SectionHeading title="Saee's pre-filled seat" />
+          <UsCard className="mb-6 gap-3.5 p-5">
+            {memberCount < 2 ? (
+              <>
+                <Text className="text-[13.5px] leading-5 text-muted-foreground">
+                  Pre-fill Saee’s profile photo, name, and favourite colour now so her space feels ready the moment she creates her own private password and enters her invite code.
+                </Text>
+                <SoftInput
+                  value={presetName}
+                  onChangeText={setPresetName}
+                  placeholder="Her display name (e.g. Saee)"
+                />
+                <SoftInput
+                  value={presetNick}
+                  onChangeText={setPresetNick}
+                  placeholder="Affectionate nickname (optional)"
+                />
+                <SoftInput
+                  value={presetBio}
+                  onChangeText={setPresetBio}
+                  multiline
+                  placeholder="A short sweet bio for her profile card"
+                />
+                <View className="flex-row flex-wrap gap-2">
+                  <QuietAction
+                    label="Set her photo"
+                    icon="camera"
+                    onPress={async () => {
+                      if (!live.spaceId) return;
+                      try {
+                        const prepared = await pickAndCompressPhoto(false);
+                        if (!prepared) return;
+                        const res = await uploadClient.uploadPhoto(prepared, "Partner profile photo");
+                        await presetPartnerMutation({
+                          spaceId: live.spaceId,
+                          avatarR2Key: res.r2Key,
+                        });
+                        success();
+                        setPresetSaved(true);
+                        setTimeout(() => setPresetSaved(false), 2000);
+                      } catch (err) {
+                        setErrorMsg(err instanceof Error ? err.message : "Could not upload photo.");
+                      }
+                    }}
+                  />
+                  <QuietAction
+                    label={presetSaved ? "Saved for Saee" : "Save pre-setup"}
+                    icon="checkmark.circle"
+                    onPress={() => {
+                      if (!live.spaceId) return;
+                      void presetPartnerMutation({
+                        spaceId: live.spaceId,
+                        displayName: presetName.trim() || "Saee",
+                        nickname: presetNick.trim(),
+                        bio: presetBio.trim(),
+                        favoriteColor: presetColor.trim() || "#E86A92",
+                      })
+                        .then(() => {
+                          success();
+                          setPresetSaved(true);
+                          setTimeout(() => setPresetSaved(false), 2000);
+                        })
+                        .catch((err) =>
+                          setErrorMsg(err instanceof Error ? err.message : "Could not save preset."),
+                        );
+                    }}
+                  />
+                </View>
+              </>
+            ) : (
+              <Text className="text-[13.5px] leading-5 text-muted-foreground">
+                Saee has created her own private account and claimed her profile seat. Each person now owns and edits only their own profile.
+              </Text>
+            )}
+          </UsCard>
+
+          <SectionHeading title="Custom memory tags" />
+          <UsCard className="mb-6 gap-3 p-5">
+            <Text className="text-[13.5px] leading-5 text-muted-foreground">
+              Add or remove tags you both use to filter Memories & Diary.
+            </Text>
+            <View className="flex-row flex-wrap gap-1.5">
+              {currentTags.map((tag) => (
+                <GlassPill
+                  key={tag}
+                  onPress={() => {
+                    if (!live.spaceId || currentTags.length <= 1) return;
+                    tick();
+                    void updateSpaceTagsMutation({ spaceId: live.spaceId, removeTag: tag }).catch(
+                      () => {},
+                    );
+                  }}
+                  className="min-h-[32px] gap-1.5 px-3 py-1"
+                >
+                  <Text className="text-[12px] font-medium text-foreground">#{tag}</Text>
+                  <Text className="text-[11px] text-muted-foreground">×</Text>
+                </GlassPill>
+              ))}
+            </View>
+            <View className="flex-row items-center gap-2">
+              <SoftInput
+                value={newTagText}
+                onChangeText={setNewTagText}
+                placeholder="Add new tag (e.g. Late Night)"
+                className="flex-1"
+              />
+              <QuietAction
+                label="Add"
+                icon="plus"
+                onPress={() => {
+                  const clean = newTagText.trim();
+                  if (!live.spaceId || !clean) return;
+                  tick();
+                  setNewTagText("");
+                  void updateSpaceTagsMutation({ spaceId: live.spaceId, addTag: clean }).catch(
+                    () => {},
+                  );
+                }}
+              />
+            </View>
+          </UsCard>
+        </>
+      ) : null}
 
       <SectionHeading title="Space tools & keeping" />
       <UsCard className="p-0 overflow-hidden">

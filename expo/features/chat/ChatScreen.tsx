@@ -53,7 +53,6 @@ import { type ChatMessageItem, type PresenceOption, type WarmReaction } from "@/
 import {
   EmptyInvitation,
   QuietAction,
-  SampleToggle,
   SoftDot,
   SoftInput,
   WarmReactionBar,
@@ -515,6 +514,8 @@ type ComposerProps = {
   onSendVoice: () => void;
 };
 
+const CHAT_EMOJIS = ["❤️", "🥹", "🤍", "✨", "🌸", "🫂", "🫶", "😘", "🥺", "☕", "🌧️", "🏠"];
+
 const ChatComposer = memo(function ChatComposer({
   partnerName,
   replyTo,
@@ -549,6 +550,8 @@ const ChatComposer = memo(function ChatComposer({
 }: ComposerProps) {
   const colors = useThemeColors();
   const [text, setText] = useState("");
+  const [showEmojiTray, setShowEmojiTray] = useState(false);
+  const [composerHeight, setComposerHeight] = useState(42);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -560,11 +563,22 @@ const ChatComposer = memo(function ChatComposer({
   useEffect(() => {
     if (!seedText) return;
     setText(seedText.value);
+    if (!seedText.value) setComposerHeight(42);
   }, [seedText]);
 
   const handleChangeText = (next: string) => {
     setText(next);
+    if (!next) setComposerHeight(42);
     onTypingSignal(next.trim().length > 0);
+  };
+
+  const insertEmoji = (emoji: string) => {
+    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    tick();
+    const next = `${text}${emoji}`;
+    setText(next);
+    onTypingSignal(next.trim().length > 0);
+    inputRef.current?.focus();
   };
 
   const submitNow = () => {
@@ -573,6 +587,8 @@ const ChatComposer = memo(function ChatComposer({
     if (!trimmed) return;
     // Clear input & notify parent in the exact same React batch for 0ms perceived latency.
     setText("");
+    setComposerHeight(42);
+    setShowEmojiTray(false);
     onTypingSignal(false);
     onSubmitText(trimmed);
   };
@@ -663,6 +679,27 @@ const ChatComposer = memo(function ChatComposer({
           </View>
         ) : null}
 
+        {showEmojiTray ? (
+          <View className="flex-row flex-wrap items-center gap-1.5 pb-1">
+            {CHAT_EMOJIS.map((em) => (
+              <Pressable
+                key={em}
+                accessibilityRole="button"
+                accessibilityLabel={`Insert ${em}`}
+                onPress={() => insertEmoji(em)}
+                className="h-9 w-9 items-center justify-center rounded-full active:scale-90"
+                style={{
+                  backgroundColor: dark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.88)",
+                  borderWidth: 1,
+                  borderColor: dark ? "rgba(255,255,255,0.14)" : "#FFFFFF",
+                }}
+              >
+                <Text style={{ fontSize: 18 }}>{em}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
         {voicePreviewSec !== null ? (
           <GlassSheet
             variant="accent"
@@ -700,45 +737,87 @@ const ChatComposer = memo(function ChatComposer({
             </View>
           </GlassSheet>
         ) : (
-          <View className="flex-row items-center gap-2">
+          <View className="flex-row items-end gap-2">
             <GlassIconButton
               icon="plus"
-              size={44}
+              size={42}
               keepInputFocus
               accessibilityLabel="Attach media or card"
               onPress={() => {
                 if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                setShowEmojiTray(false);
                 onToggleAttachTray();
               }}
             />
 
-            <SoftInput
-              ref={inputRef}
-              value={text}
-              onChangeText={handleChangeText}
-              onFocus={() => {
-                if (blurTimerRef.current) {
-                  clearTimeout(blurTimerRef.current);
-                  blurTimerRef.current = null;
-                }
-                onComposerFocusChange(true);
+            <View
+              className="flex-1 flex-row items-end rounded-[24px] pr-1.5"
+              style={{
+                backgroundColor: dark ? "rgba(255, 255, 255, 0.08)" : "rgba(255, 255, 255, 0.90)",
+                borderWidth: 1,
+                borderColor: dark ? "rgba(255, 255, 255, 0.16)" : "rgba(255, 255, 255, 0.98)",
               }}
-              onBlur={() => {
-                if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
-                blurTimerRef.current = setTimeout(() => {
-                  onComposerFocusChange(false);
-                }, 220);
-              }}
-              placeholder={`Message ${partnerName}...`}
-              className="flex-1 rounded-full"
-              style={{ minHeight: 44 }}
-              onSubmitEditing={submitNow}
-            />
+            >
+              <SoftInput
+                ref={inputRef}
+                value={text}
+                onChangeText={handleChangeText}
+                multiline
+                maxLength={4000}
+                selectionColor={colors.rose}
+                cursorColor={colors.rose}
+                textAlignVertical="center"
+                onContentSizeChange={(e) => {
+                  const nextH = Math.min(112, Math.max(42, Math.round(e.nativeEvent.contentSize.height + 14)));
+                  if (Math.abs(nextH - composerHeight) > 2) setComposerHeight(nextH);
+                }}
+                onFocus={() => {
+                  if (blurTimerRef.current) {
+                    clearTimeout(blurTimerRef.current);
+                    blurTimerRef.current = null;
+                  }
+                  onComposerFocusChange(true);
+                }}
+                onBlur={() => {
+                  if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                  blurTimerRef.current = setTimeout(() => {
+                    onComposerFocusChange(false);
+                  }, 220);
+                }}
+                placeholder={`Message ${partnerName}...`}
+                className="flex-1 bg-transparent px-3.5 py-2.5 text-[15.5px] leading-[21px]"
+                style={{
+                  minHeight: 42,
+                  height: composerHeight,
+                  maxHeight: 112,
+                  backgroundColor: "transparent",
+                  borderWidth: 0,
+                  shadowOpacity: 0,
+                }}
+                onSubmitEditing={Platform.OS === "web" ? undefined : undefined}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Toggle emoji tray"
+                onPress={() => {
+                  if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                  tick();
+                  setShowEmojiTray((v) => !v);
+                }}
+                className="mb-1 h-[34px] w-[34px] items-center justify-center rounded-full active:opacity-75"
+              >
+                <SymbolView
+                  {...symbolProps(showEmojiTray ? "keyboard" : "face.smiling")}
+                  size={19}
+                  tintColor={showEmojiTray ? colors.rose : colors.mutedForeground}
+                />
+              </Pressable>
+            </View>
 
             {text.trim() ? (
               <GlassIconButton
                 icon="paperplane.fill"
-                size={44}
+                size={42}
                 prominent
                 keepInputFocus
                 accessibilityLabel="Send message"
@@ -747,12 +826,13 @@ const ChatComposer = memo(function ChatComposer({
             ) : (
               <GlassIconButton
                 icon="mic.fill"
-                size={44}
+                size={42}
                 prominent
                 keepInputFocus
                 accessibilityLabel="Record voice note"
                 onPress={() => {
                   if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                  setShowEmojiTray(false);
                   onStartRecording();
                 }}
               />
@@ -850,6 +930,10 @@ export function ChatScreen() {
   const partnerName = isLive ? live.partnerName : isSaee ? "Manthan" : "Saee";
   const { partnerAvatarSrc } = useSpaceAvatars();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [webViewportHeight, setWebViewportHeight] = useState<number | null>(null);
+  const [rootLayoutHeight, setRootLayoutHeight] = useState(0);
+  const idleRootHeightRef = useRef(0);
   const [composerFocused, setComposerFocused] = useState(false);
   const [copiedToast, setCopiedToast] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
@@ -857,18 +941,22 @@ export function ChatScreen() {
   useEffect(() => {
     const showEv = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEv = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-    const s1 = Keyboard.addListener(showEv, () => {
+    const s1 = Keyboard.addListener(showEv, (e) => {
       setKeyboardOpen(true);
+      setKeyboardHeight(e?.endCoordinates?.height ?? 0);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
     });
     const s2 = Keyboard.addListener(hideEv, () => {
       setKeyboardOpen(false);
+      setKeyboardHeight(0);
     });
 
     type WebWin = {
       innerHeight: number;
+      scrollTo?: (x: number, y: number) => void;
       visualViewport?: {
         height: number;
+        offsetTop?: number;
         addEventListener: (ev: string, cb: () => void) => void;
         removeEventListener: (ev: string, cb: () => void) => void;
       };
@@ -879,11 +967,20 @@ export function ChatScreen() {
       const checkViewport = () => {
         const vv = webWin.visualViewport;
         if (!vv) return;
-        const shrunk = webWin.innerHeight - vv.height > 120;
+        const shrunk = webWin.innerHeight - vv.height > 110;
         setKeyboardOpen(shrunk);
+        setWebViewportHeight(shrunk ? Math.round(vv.height) : null);
+        if (shrunk) {
+          webWin.scrollTo?.(0, 0);
+          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+        }
       };
       webWin.visualViewport?.addEventListener("resize", checkViewport);
-      cleanVv = () => webWin.visualViewport?.removeEventListener("resize", checkViewport);
+      webWin.visualViewport?.addEventListener("scroll", checkViewport);
+      cleanVv = () => {
+        webWin.visualViewport?.removeEventListener("resize", checkViewport);
+        webWin.visualViewport?.removeEventListener("scroll", checkViewport);
+      };
     }
 
     return () => {
@@ -1769,9 +1866,18 @@ export function ChatScreen() {
     ? live.spaceData?.preferences?.readReceiptsEnabled ?? true
     : state.privacy.readReceiptsEnabled;
 
+  const alreadyShrunk =
+    Platform.OS === "android" && idleRootHeightRef.current > 0 && rootLayoutHeight > 0
+      ? Math.max(0, idleRootHeightRef.current - rootLayoutHeight)
+      : 0;
+  const androidExtraKeyboardPad =
+    Platform.OS === "android" && keyboardOpen
+      ? Math.max(0, keyboardHeight - alreadyShrunk)
+      : 0;
+
   const topPad = Platform.OS === "ios" ? Math.max(12, insets.top) : insets.top + 10;
   const bottomComposerPad = hideTabsNow
-    ? Math.max(10, insets.bottom + 6)
+    ? Math.max(10, insets.bottom + 6) + androidExtraKeyboardPad
     : Platform.OS === "web"
       ? tabClearance + 6
       : 12;
@@ -1779,7 +1885,19 @@ export function ChatScreen() {
   return (
     <KeyboardAvoidingView
       className="flex-1 overflow-hidden bg-background"
+      style={
+        Platform.OS === "web" && webViewportHeight
+          ? { height: webViewportHeight, maxHeight: webViewportHeight }
+          : undefined
+      }
       behavior={Platform.OS === "ios" ? "padding" : undefined}
+      onLayout={(e) => {
+        const h = Math.round(e.nativeEvent.layout.height);
+        setRootLayoutHeight(h);
+        if (!keyboardOpen && h > 0) {
+          idleRootHeightRef.current = h;
+        }
+      }}
     >
       <DuskBackdrop tone="rose" animated={false} />
 
@@ -1804,10 +1922,10 @@ export function ChatScreen() {
         ) : null}
 
         <View className="mx-auto w-full max-w-[560px] flex-row items-center justify-between gap-2">
-          <View className="flex-1 flex-row items-center gap-2.5">
+          <View className="min-w-0 flex-1 shrink flex-row items-center gap-2">
             <GlassIconButton
               icon="chevron.left"
-              size={38}
+              size={36}
               accessibilityLabel="Back to Home"
               onPress={() => {
                 setComposerFocused(false);
@@ -1816,52 +1934,64 @@ export function ChatScreen() {
               }}
             />
             <GlassAvatarRing
-              size={44}
+              size={42}
               imageSource={partnerAvatarSrc}
               fallbackInitial={partnerName.slice(0, 1)}
               active={headerPresence !== "Hidden"}
               pulse={headerPresence === "Available" || headerPresence === "Up for a call"}
             />
-            <View className="flex-1">
-              <Text className="font-display text-[22px] leading-6 tracking-[-0.3px] text-foreground">
+            <View className="min-w-0 flex-1 shrink">
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                className="font-display text-[20px] leading-6 tracking-[-0.3px] text-foreground"
+              >
                 {partnerName}
               </Text>
               {isLive && partnerTypingRes?.partnerTyping ? (
-                <Text className="mt-0.5 text-[12px] font-medium text-rose">typing…</Text>
+                <Text numberOfLines={1} className="mt-0.5 text-[12px] font-medium text-rose">
+                  typing…
+                </Text>
               ) : headerPresence !== "Hidden" ? (
                 <Pressable
                   onPress={() => router.push("/(tabs)/days")}
                   className="mt-0.5 flex-row items-center gap-1.5"
                 >
                   <SoftDot status={headerPresence} />
-                  <Text numberOfLines={1} className="text-[12px] text-muted-foreground">
+                  <Text
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                    className="min-w-0 flex-1 text-[12px] text-muted-foreground"
+                  >
                     {headerPresence}
                     {headerPresenceNote ? ` · ${headerPresenceNote}` : ""}
                   </Text>
                 </Pressable>
               ) : (
-                <Text className="text-[12px] text-muted-foreground">Just the two of us</Text>
+                <Text numberOfLines={1} className="text-[12px] text-muted-foreground">
+                  Just the two of us
+                </Text>
               )}
             </View>
           </View>
 
-          <View className="flex-row items-center gap-1.5">
+          <View className="shrink-0 flex-row items-center gap-1">
             <GlassIconButton
               icon="phone.fill"
-              size={42}
+              size={40}
               prominent={headerPresence === "Up for a call"}
               accessibilityLabel={`Audio call ${partnerName}`}
               onPress={() => router.push("/calls/outgoing?mode=audio")}
             />
             <GlassIconButton
               icon="video.fill"
-              size={42}
+              size={40}
               accessibilityLabel={`Video call ${partnerName}`}
               onPress={() => router.push("/calls/outgoing?mode=video")}
             />
             <GlassIconButton
               icon="magnifyingglass"
-              size={42}
+              size={40}
               accessibilityLabel="Search chat"
               onPress={() => router.push("/chat/search")}
             />
@@ -1917,8 +2047,6 @@ export function ChatScreen() {
         onScroll={(e) => reportTabScroll(e.nativeEvent.contentOffset.y)}
       >
         <View className="mx-auto w-full max-w-[560px]">
-          <SampleToggle />
-
           {isLive && liveChat.chatStatus === "CanLoadMore" ? (
             <View className="mb-3 items-center">
               <QuietAction label="Load earlier messages" onPress={() => liveChat.loadMoreChat(25)} />

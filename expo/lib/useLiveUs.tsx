@@ -247,7 +247,10 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
   }, [isLive, presenceList, spaceId, updatePresence, userId]);
 
   const selfName = spaceData?.profile?.displayName ?? "You";
-  const partnerName = spaceData?.partner?.displayName ?? "Your partner";
+  const partnerName =
+    spaceData?.partner?.displayName ??
+    spaceData?.partnerPreset?.displayName ??
+    "Your partner";
 
   const value = useMemo<LiveSpaceContextValue>(
     () => ({

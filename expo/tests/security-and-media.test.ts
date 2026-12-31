@@ -1881,4 +1881,150 @@ describe("US Step 2 — Security, Two-Member Lock, Sealed Letters, R2 & Media", 
       }),
     ).rejects.toThrow(/450 MB \/ 500 MB/);
   });
+
+  it("25. Pre-filled partner seat before invite: Saee claims with own password, locks profile to owner-only, and blocks third member", async () => {
+    const t = createTestBackend();
+    const manthan = await signUpUser(t, "manthan-preset@us.app");
+    const saee = await signUpUser(t, "saee-preset@us.app", "saee-own-secret-pass");
+    const outsider = await signUpUser(t, "third@outside.app");
+
+    const { spaceId } = await manthan.mutation(api.spaces.createSpace, {
+      displayName: "Manthan",
+      spaceName: "Us",
+    });
+
+    const avatarKey = `spaces/${spaceId}/photos/preset-saee.webp`;
+    await manthan.mutation(api.spaces.presetPartnerSeat, {
+      spaceId,
+      displayName: "Saee",
+      nickname: "S",
+      bio: "Always warm",
+      favoriteColor: "#E86A92",
+      avatarR2Key: avatarKey,
+    });
+
+    // Pre-filled content before Saee joins
+    await manthan.mutation(api.spaces.updateWelcomeConfig, {
+      spaceId,
+      welcomeTitle: "For Saee",
+      welcomeBody: "I made a world only for us.",
+    });
+    const memAdded = await manthan.mutation(api.memories.addMemory, {
+      spaceId,
+      kind: "photo",
+      title: "First evening",
+      caption: "Warm sky",
+      placeLabel: "Pune",
+      tags: ["Us", "Trips"],
+      r2Key: `spaces/${spaceId}/photos/m1.webp`,
+      thumbR2Key: `spaces/${spaceId}/thumbs/m1.webp`,
+      bytes: 72000,
+    });
+
+    const beforeJoin = await manthan.query(api.spaces.getMySpace, {});
+    expect(beforeJoin?.partner).toBeNull();
+    expect(beforeJoin?.partnerPreset?.avatarR2Key).toBe(avatarKey);
+
+    const { rawCode } = await manthan.mutation(api.spaces.createInvitation, { spaceId });
+
+    // Saee joins using her own password-backed account + Manthan's invite code
+    await saee.mutation(api.spaces.acceptInvitation, {
+      inviteCode: rawCode,
+      displayName: "Saee",
+    });
+
+    const saeeSpace = await saee.query(api.spaces.getMySpace, {});
+    expect(saeeSpace?.memberCount).toBe(2);
+    expect(saeeSpace?.profile?.avatarR2Key).toBe(avatarKey);
+    expect(saeeSpace?.profile?.favoriteColor).toBe("#E86A92");
+    expect(saeeSpace?.profile?.bio).toBe("Always warm");
+    expect(saeeSpace?.partnerPreset).toBeNull();
+    expect(saeeSpace?.space?.welcomeBody).toBe("I made a world only for us.");
+
+    // Once Saee joined, Manthan can no longer overwrite her seat or profile
+    await expect(
+      manthan.mutation(api.spaces.presetPartnerSeat, { spaceId, displayName: "Hacked" }),
+    ).rejects.toThrow(/Forbidden/);
+    await expect(
+      manthan.mutation(api.spaces.updateProfile, {
+        spaceId,
+        targetUserId: saeeSpace!.userId,
+        displayName: "Edited by Manthan",
+      }),
+    ).rejects.toThrow(/Forbidden/);
+
+    // Pre-filled memories appear immediately for Saee
+    const saeeMems = await saee.query(api.memories.listMemories, {
+      spaceId,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(saeeMems.page.some((m) => m._id === memAdded.id)).toBe(true);
+
+    // Third account trying an existing code AND creator generating a new invite are both blocked cleanly
+    await expect(
+      manthan.mutation(api.spaces.createInvitation, { spaceId }),
+    ).rejects.toThrow(/maximum of two members/i);
+    await expect(
+      outsider.mutation(api.spaces.acceptInvitation, {
+        inviteCode: rawCode,
+        displayName: "Outsider",
+      }),
+    ).rejects.toThrow(/already been used/i);
+  });
+
+  it("26. Shared moment edits, custom space tags management, and storage usage telemetry work cleanly", async () => {
+    const t = createTestBackend();
+    const manthan = await signUpUser(t, "manthan-tags@us.app");
+    const saee = await signUpUser(t, "saee-tags@us.app");
+
+    const { spaceId } = await manthan.mutation(api.spaces.createSpace, { displayName: "Manthan" });
+    const { rawCode } = await manthan.mutation(api.spaces.createInvitation, { spaceId });
+    await saee.mutation(api.spaces.acceptInvitation, { inviteCode: rawCode, displayName: "Saee" });
+
+    const { id: memId } = await manthan.mutation(api.memories.addMemory, {
+      spaceId,
+      kind: "photo",
+      title: "Rain coffee",
+      caption: "Chai by the window",
+      tags: ["Trips", "Home"],
+      r2Key: `spaces/${spaceId}/photos/rain.webp`,
+      bytes: 68000,
+    });
+
+    // Saee edits the shared memory's caption, title & tags
+    await saee.mutation(api.memories.updateMemory, {
+      spaceId,
+      memoryId: memId,
+      title: "Monsoon coffee together",
+      placeLabel: "Balcony",
+      tags: ["Trips", "Monsoon"],
+    });
+
+    // Tag manager adds a custom tag & renames Trips -> Roadtrips across space & memories
+    await manthan.mutation(api.spaces.updateSpaceTags, { spaceId, addTag: "Monsoon" });
+    const renamed = await saee.mutation(api.spaces.updateSpaceTags, {
+      spaceId,
+      renameFrom: "Trips",
+      renameTo: "Roadtrips",
+    });
+    expect(renamed.tags).toContain("Roadtrips");
+    expect(renamed.tags).not.toContain("Trips");
+
+    const listAfter = await manthan.query(api.memories.listMemories, {
+      spaceId,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(listAfter.page[0]?.title).toBe("Monsoon coffee together");
+    expect(listAfter.page[0]?.tags).toContain("Roadtrips");
+
+    // Author-only delete still prevents partner from deleting someone else's upload
+    await expect(saee.mutation(api.memories.deleteMemory, { spaceId, memoryId: memId })).rejects.toThrow(
+      /Forbidden/,
+    );
+
+    const usage = await saee.query(api.us.getUsageAndLimitsSummary, { spaceId });
+    expect(usage.r2.bytesStored).toBeGreaterThanOrEqual(68000);
+    expect(usage.r2.capBytes).toBe(10 * 1024 * 1024 * 1024);
+    expect(usage.r2.estimatedRemainingPhotos).toBeGreaterThan(100000);
+  });
 });

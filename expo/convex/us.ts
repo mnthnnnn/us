@@ -193,6 +193,58 @@ export const getMonthlyIoUsage = query({
   },
 });
 
+export const getUsageAndLimitsSummary = query({
+  args: { spaceId: v.id("spaces") },
+  handler: async (ctx, args) => {
+    await requireMember(ctx, args.spaceId, { allowDisconnectedRead: true });
+    const [io, mems, clips, msgs, windows, diaryRows] = await Promise.all([
+      getMonthlyIoState(ctx),
+      ctx.db.query("memories").withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId)).take(250),
+      ctx.db.query("clips").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(100),
+      ctx.db.query("messages").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).order("desc").take(250),
+      ctx.db.query("littleWindows").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(50),
+      ctx.db.query("diaryEntries").withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId)).take(200),
+    ]);
+
+    const r2BytesStored =
+      mems.reduce((sum, m) => sum + (m.bytes ?? 0), 0) +
+      clips.reduce((sum, c) => sum + (c.bytes ?? 0), 0) +
+      msgs.reduce((sum, m) => sum + (m.bytes ?? 0), 0) +
+      windows.reduce((sum, w) => sum + (w.bytes ?? 0), 0);
+
+    // Conservative text/metadata estimate per row in Convex DB (~550 bytes avg doc + index overhead).
+    const sampledDocCount = mems.length + clips.length + msgs.length + windows.length + diaryRows.length;
+    const estimatedConvexDbKb = Math.max(12, Math.round((sampledDocCount * 620) / 1024));
+
+    const r2CapBytes = 10 * 1024 * 1024 * 1024; // 10 GB Cloudflare R2 free tier
+    const avgCompressedPhotoBytes = 75 * 1024; // ~75 KB target compressed WebP + thumb
+    const estimatedRemainingPhotos = Math.max(
+      0,
+      Math.floor((r2CapBytes - r2BytesStored) / avgCompressedPhotoBytes),
+    );
+
+    return {
+      convex: {
+        monthlyIoBytes: io.totalBytes,
+        monthlyIoCapBytes: io.hardCapBytes,
+        monthlyIoPct: Math.min(100, Math.round((io.totalBytes / io.hardCapBytes) * 100)),
+        estimatedDbKb: estimatedConvexDbKb,
+        dbCapKb: 500 * 1024,
+        isSoftThrottled: io.isSoftThrottled,
+        isHardCapped: io.isHardCapped,
+      },
+      r2: {
+        bytesStored: r2BytesStored,
+        capBytes: r2CapBytes,
+        pctUsed: Math.min(100, Number(((r2BytesStored / r2CapBytes) * 100).toFixed(2))),
+        estimatedRemainingPhotos,
+        photoCount: mems.length + msgs.filter((m) => m.type === "photo").length,
+        clipCount: clips.length,
+      },
+    };
+  },
+});
+
 // Scoped counts loaded ONLY on the Us hub & Export screens so everyday Chat/Home updates don't re-read Music/Gratitude/Bucket tables.
 export const getUsCounts = query({
   args: { spaceId: v.id("spaces") },

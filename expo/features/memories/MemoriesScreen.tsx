@@ -29,7 +29,6 @@ import {
   PairMark,
   PaperPage,
   QuietAction,
-  SampleToggle,
   SectionHeading,
   SoftInput,
   UsCard,
@@ -115,11 +114,29 @@ export function MemoriesScreen() {
   const toggleFavLive = useMutation(api.memories.toggleMemoryFavourite);
   const reactLive = useMutation(api.memories.toggleMemoryReaction);
   const addNoteLive = useMutation(api.memories.addMemoryNote);
+  const updateMemoryLive = useMutation(api.memories.updateMemory);
   const deleteMemoryLive = useMutation(api.memories.deleteMemory);
   const markTabViewed = useMutation(api.us.markTabViewed);
   const expandCtl = useExpandControl();
   const [confirmDeleteMemId, setConfirmDeleteMemId] = useState<string | null>(null);
   const [deletingMem, setDeletingMem] = useState(false);
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [editMemTarget, setEditMemTarget] = useState<{
+    id: Id<"memories">;
+    title: string;
+    caption: string;
+    placeLabel: string;
+    tags: string[];
+  } | null>(null);
+  const [savingEditMem, setSavingEditMem] = useState(false);
+  const spaceTags = live.spaceData?.space?.customTags ?? [
+    "Us",
+    "Trips",
+    "Home",
+    "Everyday",
+    "Celebrations",
+    "Milestone",
+  ];
 
   useEffect(() => {
     if (!isLive || !live.spaceId) return;
@@ -128,9 +145,18 @@ export function MemoriesScreen() {
     }
   }, [isLive, live.homeSummary?.tabBadges?.memories, live.spaceId, markTabViewed]);
 
-  const liveList = useMemo(
+  const rawLiveList = useMemo(
     () => (filter === "on_this_day" ? liveOnThisDay ?? [] : liveMemoriesPaginated.results),
     [filter, liveMemoriesPaginated.results, liveOnThisDay],
+  );
+  const liveList = useMemo(
+    () =>
+      selectedTag
+        ? rawLiveList.filter((m) =>
+            (m.tags ?? []).some((t) => t.toLowerCase() === selectedTag.toLowerCase()),
+          )
+        : rawLiveList,
+    [rawLiveList, selectedTag],
   );
 
   const r2Urls = useR2Urls(
@@ -255,8 +281,6 @@ export function MemoriesScreen() {
         </View>
       </Animated.View>
 
-      <SampleToggle />
-
       {/* Top Navigation Switcher: Photos (Memories) · Clips Feed (Reels) · Diary */}
       <Animated.View entering={enter(0)} style={{ marginBottom: 14 }}>
         <GlassSheet className="flex-row items-center gap-1.5 p-1.5" style={{ borderRadius: 999 }}>
@@ -359,6 +383,32 @@ export function MemoriesScreen() {
             );
           })}
         </View>
+        {isLive && spaceTags.length > 0 ? (
+          <View className="mt-2.5 flex-row flex-wrap items-center gap-1.5">
+            {spaceTags.map((tag) => {
+              const activeTag = selectedTag === tag;
+              return (
+                <GlassPill
+                  key={tag}
+                  active={activeTag}
+                  onPress={() => {
+                    tick();
+                    setSelectedTag((prev) => (prev === tag ? null : tag));
+                  }}
+                  className="min-h-[30px] px-2.5 py-1"
+                >
+                  <Text
+                    className={`text-[11.5px] ${
+                      activeTag ? "font-semibold text-rose" : "font-medium text-muted-foreground"
+                    }`}
+                  >
+                    #{tag}
+                  </Text>
+                </GlassPill>
+              );
+            })}
+          </View>
+        ) : null}
       </Animated.View>
 
       {isLive ? (
@@ -532,6 +582,20 @@ export function MemoriesScreen() {
                                   spaceId: live.spaceId,
                                   memoryId: item._id,
                                 }).catch(() => {});
+                              }}
+                            />
+                            <QuietAction
+                              label="Edit"
+                              icon="pencil"
+                              onPress={() => {
+                                tick();
+                                setEditMemTarget({
+                                  id: item._id,
+                                  title: item.title,
+                                  caption: item.caption,
+                                  placeLabel: item.placeLabel ?? "",
+                                  tags: item.tags ?? [],
+                                });
                               }}
                             />
                             {item.authorId === live.userId ? (
@@ -1068,6 +1132,108 @@ export function MemoriesScreen() {
             </View>
           </View>
         ) : null}
+      </Modal>
+
+      {/* Edit Shared Moment Sheet */}
+      <Modal
+        visible={Boolean(editMemTarget)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditMemTarget(null)}
+      >
+        <Pressable
+          className="flex-1 justify-end bg-black/40"
+          onPress={() => setEditMemTarget(null)}
+        >
+          <Pressable onPress={(e) => e.stopPropagation()}>
+            <View
+              className="gap-3 px-5 pt-4"
+              style={{
+                backgroundColor: dark ? "#23102C" : "#FFF8F0",
+                borderTopLeftRadius: 30,
+                borderTopRightRadius: 30,
+                paddingBottom: Math.max(24, insets.bottom + 14),
+              }}
+            >
+              <View className="mb-1 h-1 w-10 self-center rounded-full bg-muted-foreground/30" />
+              <Text className="font-display text-[22px] text-foreground">Edit moment</Text>
+              {editMemTarget ? (
+                <>
+                  <SoftInput
+                    value={editMemTarget.title}
+                    onChangeText={(v) => setEditMemTarget({ ...editMemTarget, title: v })}
+                    placeholder="Title"
+                  />
+                  <SoftInput
+                    value={editMemTarget.caption}
+                    onChangeText={(v) => setEditMemTarget({ ...editMemTarget, caption: v })}
+                    multiline
+                    placeholder="Caption"
+                  />
+                  <SoftInput
+                    value={editMemTarget.placeLabel}
+                    onChangeText={(v) => setEditMemTarget({ ...editMemTarget, placeLabel: v })}
+                    placeholder="Place (optional)"
+                  />
+                  <View className="flex-row flex-wrap gap-1.5 pt-1">
+                    {spaceTags.map((tag) => {
+                      const hasTag = editMemTarget.tags.some(
+                        (t) => t.toLowerCase() === tag.toLowerCase(),
+                      );
+                      return (
+                        <GlassPill
+                          key={tag}
+                          active={hasTag}
+                          onPress={() => {
+                            tick();
+                            const nextTags = hasTag
+                              ? editMemTarget.tags.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+                              : [...editMemTarget.tags, tag];
+                            setEditMemTarget({ ...editMemTarget, tags: nextTags });
+                          }}
+                          className="min-h-[32px] px-3 py-1"
+                        >
+                          <Text
+                            className={`text-[12px] ${
+                              hasTag ? "font-semibold text-rose" : "text-muted-foreground"
+                            }`}
+                          >
+                            #{tag}
+                          </Text>
+                        </GlassPill>
+                      );
+                    })}
+                  </View>
+                  <View className="mt-2 flex-row justify-end gap-2.5">
+                    <QuietAction label="Cancel" onPress={() => setEditMemTarget(null)} />
+                    <QuietAction
+                      label={savingEditMem ? "Saving..." : "Save changes"}
+                      icon="checkmark.circle"
+                      onPress={() => {
+                        if (!live.spaceId || !editMemTarget || savingEditMem) return;
+                        setSavingEditMem(true);
+                        void updateMemoryLive({
+                          spaceId: live.spaceId,
+                          memoryId: editMemTarget.id,
+                          title: editMemTarget.title,
+                          caption: editMemTarget.caption,
+                          placeLabel: editMemTarget.placeLabel,
+                          tags: editMemTarget.tags,
+                        })
+                          .then(() => {
+                            success();
+                            setEditMemTarget(null);
+                          })
+                          .catch(() => {})
+                          .finally(() => setSavingEditMem(false));
+                      }}
+                    />
+                  </View>
+                </>
+              ) : null}
+            </View>
+          </Pressable>
+        </Pressable>
       </Modal>
 
       <NotificationPopover visible={notifOpen} onClose={() => setNotifOpen(false)} />

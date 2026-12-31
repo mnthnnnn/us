@@ -50,6 +50,7 @@
     "android": {
       "versionCode": 2,
       "package": "app.pab296a2210ab4b388cff717c2aa35f70",
+      "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",

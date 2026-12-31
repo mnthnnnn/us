@@ -36,6 +36,7 @@ function LivePrivacyControls({
   const setAppLockPin = useMutation(api.spaces.setAppLockPin);
   const revokeDevice = useMutation(api.spaces.revokeDeviceSession);
   const sessions = useQuery(api.spaces.listDeviceSessions, { spaceId });
+  const usageSummary = useQuery(api.us.getUsageAndLimitsSummary, { spaceId });
 
   const [pinDraft, setPinDraft] = useState("");
   const [pinSaved, setPinSaved] = useState(false);
@@ -124,6 +125,32 @@ function LivePrivacyControls({
             void updatePrefs({ spaceId, keepOriginalQuality: v }).catch(() => {});
           }}
         />
+      </UsCard>
+
+      <SectionHeading title="Storage budget & honest limits" />
+      <UsCard className="gap-2.5">
+        {usageSummary ? (
+          <>
+            <Text className="text-[14px] font-medium text-foreground">
+              Convex DB: ~{usageSummary.convex.estimatedDbKb} KB / 512,000 KB (0.5 GB free tier) · Monthly I/O: {usageSummary.convex.monthlyIoPct}% of 950 MB cap
+            </Text>
+            <Text className="text-[14px] font-medium text-foreground">
+              Cloudflare R2 Media: {(usageSummary.r2.bytesStored / (1024 * 1024)).toFixed(2)} MB / 10,240 MB ({usageSummary.r2.pctUsed}% used · room for ~{usageSummary.r2.estimatedRemainingPhotos.toLocaleString()} compressed photos)
+            </Text>
+          </>
+        ) : (
+          <Text className="text-[13.5px] text-muted-foreground">Calculating live space usage...</Text>
+        )}
+        <PaperDivider />
+        <Text className="text-[12.5px] leading-5 text-muted-foreground">
+          • Vibration & Push: Android APK supports full custom Two Heartbeats haptics and push delivery; iPhone Safari/PWA allows audio & visual pulse inside the app (Apple restricts silent/background Web Vibration API).
+        </Text>
+        <Text className="text-[12.5px] leading-5 text-muted-foreground">
+          • Calls & Network: WebRTC uses public STUN by default (some strict mobile carriers need an optional TURN server or Wi-Fi).
+        </Text>
+        <Text className="text-[12.5px] leading-5 text-muted-foreground">
+          • APK Updates: Small UI & bug fixes arrive automatically via OTA; native Android config updates require installing a new APK build from our envelope page.
+        </Text>
       </UsCard>
 
       <SectionHeading title="Signed-in devices" />

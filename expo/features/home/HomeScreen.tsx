@@ -34,7 +34,6 @@ import {
   PaperPage,
   PhotoMoment,
   QuietAction,
-  SampleToggle,
   SectionHeading,
   UsBrandLogo,
   UsCard,
@@ -868,8 +867,6 @@ export function HomeScreen() {
           </Text>
         </GlassSheet>
       ) : null}
-
-      <SampleToggle />
 
       {/* Below-the-fold calm continuation */}
       <Animated.View entering={enter(3)} style={{ marginBottom: 18 }}>

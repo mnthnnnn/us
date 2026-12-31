@@ -32,7 +32,15 @@ export const getMySpace = query({
         .query("profiles")
         .withIndex("by_user", (q) => q.eq("userId", userId))
         .unique();
-      return { userId, profile, space: null, membership: null, partner: null, memberCount: 0 };
+      return {
+        userId,
+        profile,
+        space: null,
+        membership: null,
+        partner: null,
+        partnerPreset: null,
+        memberCount: 0,
+      };
     }
 
     const space = await ctx.db.get(activeMembership.spaceId);
@@ -71,6 +79,7 @@ export const getMySpace = query({
       space,
       membership: activeMembership,
       partner: partnerProfile,
+      partnerPreset: partnerProfile ? null : space.partnerPreset ?? null,
       memberCount: allMembers.length,
       preferences: prefs,
     };
@@ -305,20 +314,44 @@ export const acceptInvitation = mutation({
     await enforceTwoMemberMax(ctx, invite.spaceId);
 
     const tz = args.timezone?.trim() || "Asia/Kolkata";
+    const preset = space.partnerPreset;
+    const resolvedDisplayName = cleanName || preset?.displayName || "Partner";
     const existingProfile = await ctx.db
       .query("profiles")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .unique();
     if (existingProfile) {
-      await ctx.db.patch(existingProfile._id, { displayName: cleanName, timezone: tz, updatedAt: now });
+      await ctx.db.patch(existingProfile._id, {
+        displayName: resolvedDisplayName,
+        ...(preset?.nickname && !existingProfile.nickname ? { nickname: preset.nickname } : {}),
+        ...(preset?.bio && !existingProfile.bio ? { bio: preset.bio } : {}),
+        ...(preset?.birthday && !existingProfile.birthday ? { birthday: preset.birthday } : {}),
+        ...(preset?.favoriteColor && !existingProfile.favoriteColor
+          ? { favoriteColor: preset.favoriteColor }
+          : {}),
+        ...(preset?.avatarR2Key && !existingProfile.avatarR2Key
+          ? { avatarR2Key: preset.avatarR2Key }
+          : {}),
+        timezone: tz,
+        updatedAt: now,
+      });
     } else {
       await ctx.db.insert("profiles", {
         userId,
-        displayName: cleanName,
+        displayName: resolvedDisplayName,
+        ...(preset?.nickname ? { nickname: preset.nickname } : {}),
+        ...(preset?.bio ? { bio: preset.bio } : {}),
+        ...(preset?.birthday ? { birthday: preset.birthday } : {}),
+        ...(preset?.favoriteColor ? { favoriteColor: preset.favoriteColor } : {}),
+        ...(preset?.avatarR2Key ? { avatarR2Key: preset.avatarR2Key } : {}),
         timezone: tz,
         createdAt: now,
         updatedAt: now,
       });
+    }
+
+    if (space.partnerPreset) {
+      await ctx.db.patch(space._id, { partnerPreset: undefined });
     }
 
     await ctx.db.patch(invite._id, {
@@ -366,6 +399,169 @@ export const acceptInvitation = mutation({
     });
 
     return { spaceId: invite.spaceId };
+  },
+});
+
+const DEFAULT_SPACE_TAGS = ["Us", "Trips", "Home", "Everyday", "Celebrations", "Milestone"];
+
+/**
+ * Allows the space creator (Manthan) to pre-fill partner profile details (photo, name, bio,
+ * favourite colour) BEFORE the partner joins and creates her own account/password.
+ * Rejected as soon as the second member claims their seat so profiles stay strictly owner-only.
+ */
+export const presetPartnerSeat = mutation({
+  args: {
+    spaceId: v.id("spaces"),
+    displayName: v.optional(v.string()),
+    nickname: v.optional(v.string()),
+    bio: v.optional(v.string()),
+    birthday: v.optional(v.string()),
+    favoriteColor: v.optional(v.string()),
+    avatarR2Key: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireMember(ctx, args.spaceId);
+    const space = await ctx.db.get(args.spaceId);
+    if (!space) throw new Error("Space not found.");
+
+    const activeMembers = await ctx.db
+      .query("spaceMembers")
+      .withIndex("by_space_state", (q) => q.eq("spaceId", args.spaceId).eq("state", "active"))
+      .take(3);
+    if (activeMembers.length >= 2) {
+      throw new Error("Forbidden: partner has already joined and owns their own profile.");
+    }
+
+    if (args.avatarR2Key) assertSpaceObjectKey(args.spaceId, args.avatarR2Key);
+    if (args.birthday !== undefined && args.birthday.trim() && !isValidIsoDate(args.birthday.trim())) {
+      throw new Error("Birthday must be YYYY-MM-DD.");
+    }
+    if (
+      args.favoriteColor !== undefined &&
+      args.favoriteColor.trim() &&
+      !/^#[0-9A-Fa-f]{6}$/.test(args.favoriteColor.trim())
+    ) {
+      throw new Error("Favourite colour must be a 6-digit hex colour.");
+    }
+
+    const prev = space.partnerPreset;
+    const now = Date.now();
+    await ctx.db.patch(args.spaceId, {
+      partnerPreset: {
+        displayName:
+          args.displayName !== undefined
+            ? args.displayName.trim().slice(0, 60) || undefined
+            : prev?.displayName,
+        nickname:
+          args.nickname !== undefined ? args.nickname.trim().slice(0, 40) || undefined : prev?.nickname,
+        bio: args.bio !== undefined ? args.bio.trim().slice(0, 240) || undefined : prev?.bio,
+        birthday:
+          args.birthday !== undefined ? args.birthday.trim() || undefined : prev?.birthday,
+        favoriteColor:
+          args.favoriteColor !== undefined
+            ? args.favoriteColor.trim() || undefined
+            : prev?.favoriteColor,
+        avatarR2Key: args.avatarR2Key !== undefined ? args.avatarR2Key : prev?.avatarR2Key,
+        updatedAt: now,
+      },
+    });
+    return { saved: true };
+  },
+});
+
+export const updateSpaceTags = mutation({
+  args: {
+    spaceId: v.id("spaces"),
+    addTag: v.optional(v.string()),
+    renameFrom: v.optional(v.string()),
+    renameTo: v.optional(v.string()),
+    removeTag: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, args) => {
+    await requireMember(ctx, args.spaceId);
+    const space = await ctx.db.get(args.spaceId);
+    if (!space) throw new Error("Space not found.");
+
+    const cleanOne = (t: string) => t.trim().slice(0, 28);
+    let current = (space.customTags && space.customTags.length > 0 ? space.customTags : DEFAULT_SPACE_TAGS)
+      .map(cleanOne)
+      .filter(Boolean);
+
+    if (args.tags) {
+      current = Array.from(new Set(args.tags.map(cleanOne).filter(Boolean))).slice(0, 24);
+    }
+
+    if (args.addTag) {
+      const nextTag = cleanOne(args.addTag);
+      if (nextTag && !current.some((t) => t.toLowerCase() === nextTag.toLowerCase())) {
+        current = [...current, nextTag].slice(0, 24);
+      }
+    }
+
+    if (args.renameFrom && args.renameTo) {
+      const from = cleanOne(args.renameFrom);
+      const to = cleanOne(args.renameTo);
+      if (from && to) {
+        current = Array.from(
+          new Set(current.map((t) => (t.toLowerCase() === from.toLowerCase() ? to : t))),
+        ).slice(0, 24);
+
+        const [mems, diaryRows] = await Promise.all([
+          ctx.db
+            .query("memories")
+            .withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId))
+            .take(200),
+          ctx.db
+            .query("diaryEntries")
+            .withIndex("by_space_created", (q) => q.eq("spaceId", args.spaceId))
+            .take(200),
+        ]);
+        await Promise.all([
+          ...mems
+            .filter((m) => m.tags.some((t) => t.toLowerCase() === from.toLowerCase()))
+            .map((m) =>
+              ctx.db.patch(m._id, {
+                tags: Array.from(
+                  new Set(m.tags.map((t) => (t.toLowerCase() === from.toLowerCase() ? to : t))),
+                ),
+              }),
+            ),
+          ...diaryRows
+            .filter((d) => d.tags.some((t) => t.toLowerCase() === from.toLowerCase()))
+            .map((d) =>
+              ctx.db.patch(d._id, {
+                tags: Array.from(
+                  new Set(d.tags.map((t) => (t.toLowerCase() === from.toLowerCase() ? to : t))),
+                ),
+              }),
+            ),
+        ]);
+      }
+    }
+
+    if (args.removeTag) {
+      const rem = cleanOne(args.removeTag);
+      if (rem) {
+        current = current.filter((t) => t.toLowerCase() !== rem.toLowerCase());
+        const mems = await ctx.db
+          .query("memories")
+          .withIndex("by_space_taken", (q) => q.eq("spaceId", args.spaceId))
+          .take(200);
+        await Promise.all(
+          mems
+            .filter((m) => m.tags.some((t) => t.toLowerCase() === rem.toLowerCase()))
+            .map((m) =>
+              ctx.db.patch(m._id, {
+                tags: m.tags.filter((t) => t.toLowerCase() !== rem.toLowerCase()),
+              }),
+            ),
+        );
+      }
+    }
+
+    await ctx.db.patch(args.spaceId, { customTags: current });
+    return { tags: current };
   },
 });
 

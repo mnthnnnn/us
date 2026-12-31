@@ -15,7 +15,6 @@ import {
   PairMark,
   PaperPage,
   PrimaryAction,
-  SampleToggle,
   UsCard,
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
@@ -198,8 +197,6 @@ export function LettersScreen({ embedded = false }: { embedded?: boolean }) {
           </View>
         </View>
       </Animated.View>
-
-      <SampleToggle />
 
       {/* Hero Sealed Capsule / Envelope Countdown Card (Blush Ivory Board 03) */}
       {featuredSealed ? (

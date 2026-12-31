@@ -30,7 +30,9 @@ export function useSpaceAvatars(localSelfPreviewUri?: string) {
   const previewPartner = usePreviewPhotoUri(partnerRole);
 
   const selfKey = live.spaceData?.profile?.avatarR2Key;
-  const partnerKey = live.spaceData?.partner?.avatarR2Key;
+  const partnerKey =
+    live.spaceData?.partner?.avatarR2Key ??
+    live.spaceData?.partnerPreset?.avatarR2Key;
 
   const r2Urls = useR2Urls(
     live.spaceId,

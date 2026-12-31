@@ -432,6 +432,120 @@ export const deleteMemory = mutation({
   },
 });
 
+export const updateMemory = mutation({
+  args: {
+    spaceId: v.id("spaces"),
+    memoryId: v.id("memories"),
+    title: v.optional(v.string()),
+    caption: v.optional(v.string()),
+    placeLabel: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    takenAt: v.optional(v.number()),
+    collectionId: v.optional(v.id("collections")),
+    clearCollection: v.optional(v.boolean()),
+    r2Key: v.optional(v.string()),
+    thumbR2Key: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireMember(ctx, args.spaceId);
+    const mem = await ctx.db.get(args.memoryId);
+    if (!mem || mem.spaceId !== args.spaceId) {
+      throw new Error("Memory not found.");
+    }
+    if (args.r2Key) assertSpaceObjectKey(args.spaceId, args.r2Key);
+    if (args.thumbR2Key) assertSpaceObjectKey(args.spaceId, args.thumbR2Key);
+
+    if (args.collectionId) {
+      const col = await ctx.db.get(args.collectionId);
+      if (!col || col.spaceId !== args.spaceId) {
+        throw new Error("Collection not found in this space.");
+      }
+    }
+
+    const cleanTags = args.tags
+      ? Array.from(new Set(args.tags.map((t) => t.trim().slice(0, 28)).filter(Boolean))).slice(0, 12)
+      : undefined;
+
+    const patch: Record<string, unknown> = {};
+    if (args.title !== undefined) {
+      patch.title = args.title.trim().slice(0, 140) || mem.title;
+    }
+    if (args.caption !== undefined) {
+      patch.caption = args.caption.trim().slice(0, 2000);
+    }
+    if (args.placeLabel !== undefined) {
+      const cleanPlace = args.placeLabel.trim().slice(0, 100);
+      patch.placeLabel = cleanPlace || undefined;
+    }
+    if (cleanTags !== undefined) {
+      patch.tags = cleanTags;
+    }
+    if (args.takenAt !== undefined && Number.isFinite(args.takenAt)) {
+      patch.takenAt = args.takenAt;
+      patch.dateKey = new Date(args.takenAt).toISOString().slice(5, 10);
+    }
+    if (args.clearCollection) {
+      patch.collectionId = undefined;
+    } else if (args.collectionId !== undefined) {
+      patch.collectionId = args.collectionId;
+    }
+    if (args.r2Key !== undefined) patch.r2Key = args.r2Key;
+    if (args.thumbR2Key !== undefined) patch.thumbR2Key = args.thumbR2Key;
+
+    await ctx.db.patch(args.memoryId, patch);
+    return { updated: true };
+  },
+});
+
+export const updateClip = mutation({
+  args: {
+    spaceId: v.id("spaces"),
+    clipId: v.id("clips"),
+    caption: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    collectionId: v.optional(v.id("collections")),
+    clearCollection: v.optional(v.boolean()),
+    posterR2Key: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireMember(ctx, args.spaceId);
+    const clip = await ctx.db.get(args.clipId);
+    if (!clip || clip.spaceId !== args.spaceId) {
+      throw new Error("Clip not found.");
+    }
+    if (args.posterR2Key) assertSpaceObjectKey(args.spaceId, args.posterR2Key);
+    if (args.collectionId) {
+      const col = await ctx.db.get(args.collectionId);
+      if (!col || col.spaceId !== args.spaceId) {
+        throw new Error("Collection not found in this space.");
+      }
+    }
+
+    const cleanTags = args.tags
+      ? Array.from(new Set(args.tags.map((t) => t.trim().slice(0, 28)).filter(Boolean))).slice(0, 12)
+      : undefined;
+
+    const patch: Record<string, unknown> = {};
+    if (args.caption !== undefined) {
+      patch.caption = args.caption.trim().slice(0, 1000);
+    }
+    if (cleanTags !== undefined) {
+      patch.tags = cleanTags;
+    }
+    if (args.clearCollection) {
+      patch.collectionId = undefined;
+    } else if (args.collectionId !== undefined) {
+      patch.collectionId = args.collectionId;
+    }
+    if (args.posterR2Key !== undefined) {
+      patch.posterR2Key = args.posterR2Key;
+    }
+
+    await ctx.db.patch(args.clipId, patch);
+    return { updated: true };
+  },
+});
+
 export const deleteClip = mutation({
   args: {
     spaceId: v.id("spaces"),

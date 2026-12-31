@@ -1,6 +1,10 @@
+import { ActivityIndicator, View } from "react-native";
 import { NativeTabs } from "expo-router/native-tabs";
 
+import { EnterOurSpaceGate } from "@/components/auth/EnterOurSpaceGate";
 import { usePlatformTabsOptions } from "@/components/native/tabsOptions";
+import { DuskBackdrop } from "@/components/ui/LiquidGlass";
+import { PairMark } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
 import { tabs } from "@/lib/tabs";
 import { useThemeColors } from "@/lib/theme";
@@ -11,6 +15,20 @@ export default function TabsLayout() {
   const colors = useThemeColors();
   const live = useLiveUs();
   const { state } = useDemo();
+
+  if (live.isLoadingAuth) {
+    return (
+      <View className="flex-1 items-center justify-center bg-background">
+        <DuskBackdrop tone="dusk" />
+        <PairMark size={64} />
+        <ActivityIndicator color={colors.rose} style={{ marginTop: 14 }} />
+      </View>
+    );
+  }
+
+  if (!live.isLive) {
+    return <EnterOurSpaceGate />;
+  }
 
   const tabBadges = live.homeSummary?.tabBadges;
   const unreadChatCount = live.isLive
