@@ -1,7 +1,7 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { assertSpaceObjectKey } from "./lib/r2";
 import { enforceAndTrackIoBudget, IO_WEIGHTS } from "./lib/ioBudget";
 import { getPartnerUserId, requireMember } from "./lib/security";
@@ -624,5 +624,15 @@ export const deleteClip = mutation({
       });
     }
     return { deleted: true };
+  },
+});
+
+export const deleteOrphanEmptyClipMemories = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const allMemories = await ctx.db.query("memories").collect();
+    const orphans = allMemories.filter((m) => m.kind === "clip" && !m.r2Key && !m.thumbR2Key);
+    await Promise.all(orphans.map((m) => ctx.db.delete(m._id)));
+    return { deletedCount: orphans.length };
   },
 });

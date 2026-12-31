@@ -155,13 +155,25 @@ export function UsScreen() {
       </Animated.View>
 
       {/* 29 June 2026 Days Counter Card */}
-      <Animated.View entering={enter(0)} style={{ marginBottom: 24 }}>
+      <Animated.View entering={enter(0)} style={{ marginBottom: 16 }}>
         <DaysCounterCard
           startDateIso={isLive ? live.spaceData?.space?.daysStartDate : state.sharedSettings.daysStartDate}
           timezone={isLive ? live.spaceData?.preferences?.timezone : "Asia/Kolkata"}
           onPress={() => router.push("/settings/space")}
           onPressLetter={() => router.push("/letters/compose")}
         />
+      </Animated.View>
+
+      {/* Our Diary placed right below 185 days of us */}
+      <Animated.View entering={enter(0)} style={{ marginBottom: 24 }}>
+        <UsCard className="px-2 py-1" style={{ borderRadius: 24, padding: 6 }}>
+          <ListRow
+            title="Our Diary"
+            subtitle="Daily photos, notes & moments on warm paper"
+            sfIcon="text.book.closed"
+            onPress={() => router.push("/us/diary")}
+          />
+        </UsCard>
       </Animated.View>
 
       {/* Two Profile Cards (Own = Edit Profile, Partner = Read-Only Profile + Ping) */}
@@ -296,14 +308,6 @@ export function UsScreen() {
       <Animated.View entering={enter(2)} style={{ marginBottom: 28 }}>
         <SectionHeading title="Together" />
         <View style={{ gap: 10 }}>
-          <UsCard className="px-2 py-1" style={{ borderRadius: 24, padding: 6 }}>
-            <ListRow
-              title="Our Diary"
-              subtitle="Daily photos, notes & moments on warm paper"
-              sfIcon="text.book.closed"
-              onPress={() => router.push("/us/diary")}
-            />
-          </UsCard>
           <UsCard className="px-2 py-1" style={{ borderRadius: 24, padding: 6 }}>
             <ListRow
               title="Scrapbook & Print"

@@ -203,16 +203,30 @@ export default function ClipsFeedScreen() {
   const liveClipsPaginated = usePaginatedQuery(
     api.memories.listClips,
     live.spaceId ? { spaceId: live.spaceId } : "skip",
-    { initialNumItems: 15 },
+    { initialNumItems: 20 },
+  );
+  const liveMemoriesPaginated = usePaginatedQuery(
+    api.memories.listMemories,
+    live.spaceId ? { spaceId: live.spaceId } : "skip",
+    { initialNumItems: 30 },
   );
   const addClipCommentLive = useMutation(api.memories.addClipComment);
+  const addMemoryNoteLive = useMutation(api.memories.addMemoryNote);
+  const toggleMemoryFavLive = useMutation(api.memories.toggleMemoryFavourite);
   const deleteClipLive = useMutation(api.memories.deleteClip);
+  const deleteMemoryLive = useMutation(api.memories.deleteMemory);
 
   const signedUrls = useR2Urls(
     live.spaceId,
     useMemo(
-      () => (isLive ? liveClipsPaginated.results.flatMap((c) => [c.posterR2Key, c.r2Key]) : []),
-      [isLive, liveClipsPaginated.results],
+      () =>
+        isLive
+          ? [
+              ...liveClipsPaginated.results.flatMap((c) => [c.posterR2Key, c.r2Key]),
+              ...liveMemoriesPaginated.results.flatMap((m) => [m.thumbR2Key, m.r2Key]),
+            ]
+          : [],
+      [isLive, liveClipsPaginated.results, liveMemoriesPaginated.results],
     ),
   );
 
@@ -221,7 +235,11 @@ export default function ClipsFeedScreen() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [commentTargetId, setCommentTargetId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState("");
-  const [confirmDeleteClipId, setConfirmDeleteClipId] = useState<string | null>(null);
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState<{
+    id: string;
+    sourceTable: "clips" | "memories";
+    label: string;
+  } | null>(null);
   const [deletingClip, setDeletingClip] = useState(false);
   const [sharedToast, setSharedToast] = useState<string | null>(null);
   const [burstMap, setBurstMap] = useState<Record<string, number>>({});
@@ -229,13 +247,19 @@ export default function ClipsFeedScreen() {
 
   const clipsList = useMemo(() => {
     if (isLive) {
-      return liveClipsPaginated.results.map((c) => {
+      const clipPosterKeys = new Set(liveClipsPaginated.results.map((c) => c.posterR2Key));
+      const clipVideoKeys = new Set(liveClipsPaginated.results.map((c) => c.r2Key));
+
+      const videoItems = liveClipsPaginated.results.map((c) => {
         const sizeMb =
           c.bytes >= 1024 * 1024
             ? `${(c.bytes / (1024 * 1024)).toFixed(1)} MB`
             : `${Math.max(1, Math.round(c.bytes / 1024))} KB`;
         return {
           id: c._id as string,
+          sourceTable: "clips" as const,
+          mediaKind: "video" as const,
+          createdAt: c.createdAt,
           title: c.caption || "Clip moment",
           caption: c.caption,
           addedBy:
@@ -244,7 +268,7 @@ export default function ClipsFeedScreen() {
           sizeLabel: sizeMb,
           dateLabel: new Date(c.createdAt).toLocaleDateString([], { month: "short", day: "numeric" }),
           durationLabel: `0:${String(Math.round(c.durationSec)).padStart(2, "0")}`,
-          collection: "Clips",
+          collection: "Reels",
           tags: c.tags,
           videoUrl: signedUrls[c.r2Key],
           posterUrl: signedUrls[c.posterR2Key],
@@ -264,12 +288,71 @@ export default function ClipsFeedScreen() {
           reaction: undefined,
         };
       });
+
+      const photoItems = liveMemoriesPaginated.results
+        .filter((m) => {
+          if (m.kind === "clip") {
+            // Skip duplicate poster rows already represented by liveClips, but keep standalone orphaned cards deletable.
+            if ((m.r2Key && clipPosterKeys.has(m.r2Key)) || (m.r2Key && clipVideoKeys.has(m.r2Key))) {
+              return false;
+            }
+          }
+          return Boolean(m.r2Key || m.thumbR2Key || m.kind === "photo");
+        })
+        .map((m) => {
+          const sizeLabel = m.bytes
+            ? m.bytes >= 1024 * 1024
+              ? `${(m.bytes / (1024 * 1024)).toFixed(1)} MB`
+              : `${Math.max(1, Math.round(m.bytes / 1024))} KB`
+            : undefined;
+          const imgUrl =
+            (m.r2Key && signedUrls[m.r2Key]) || (m.thumbR2Key && signedUrls[m.thumbR2Key]);
+          return {
+            id: m._id as string,
+            sourceTable: "memories" as const,
+            mediaKind: "photo" as const,
+            createdAt: m.takenAt || m.createdAt,
+            title: m.title,
+            caption: m.caption,
+            addedBy: m.authorId === live.userId ? live.selfName : live.partnerName,
+            canDelete: m.authorId === live.userId,
+            sizeLabel,
+            dateLabel: new Date(m.takenAt || m.createdAt).toLocaleDateString([], {
+              month: "short",
+              day: "numeric",
+            }),
+            durationLabel: "Photo",
+            collection: "Memories",
+            tags: m.tags,
+            videoUrl: undefined as string | undefined,
+            posterUrl: imgUrl,
+            blurDataUrl: m.blurhash,
+            clipComments: (m.comments ?? []).map((cm) => ({
+              id: cm._id as string,
+              author: cm.authorId === live.userId ? live.selfName : live.partnerName,
+              text: cm.body,
+              timeLabel: new Date(cm.createdAt).toLocaleTimeString([], {
+                hour: "numeric",
+                minute: "2-digit",
+              }),
+            })),
+            isLiveItem: true,
+            imageKey: "memory" as const,
+            isFavourite: m.isFavourite,
+            reaction: undefined,
+          };
+        });
+
+      return [...videoItems, ...photoItems].sort((a, b) => b.createdAt - a.createdAt);
     }
 
-    const userClips = state.memories
-      .filter((m) => m.isClip)
+    const userReels = state.memories
+      .filter((m) => m.isClip || m.localPhotoUri)
       .map((m) => ({
         ...m,
+        sourceTable: "memories" as const,
+        mediaKind: (m.isClip ? "video" : "photo") as "video" | "photo",
+        createdAt: 0,
         canDelete: false,
         sizeLabel: undefined as string | undefined,
         videoUrl: m.localVideoUri,
@@ -281,6 +364,9 @@ export default function ClipsFeedScreen() {
     if (localManifest && localManifest.clips.length > 0) {
       const archiveClips = localManifest.clips.map((c, idx) => ({
         id: c.id,
+        sourceTable: "clips" as const,
+        mediaKind: "video" as const,
+        createdAt: c.capturedAt,
         title: idx === 0 ? "Just the two of us" : c.caption,
         caption: c.caption,
         addedBy: (idx % 2 === 0 ? "Manthan" : "Saee") as "Manthan" | "Saee",
@@ -299,16 +385,17 @@ export default function ClipsFeedScreen() {
         isFavourite: idx === 0,
         reaction: undefined,
       }));
-      return [...userClips, ...archiveClips];
+      return [...userReels, ...archiveClips];
     }
 
-    return userClips;
+    return userReels;
   }, [
     isLive,
     live.partnerName,
     live.selfName,
     live.userId,
     liveClipsPaginated.results,
+    liveMemoriesPaginated.results,
     localManifest,
     signedUrls,
     state.memories,
@@ -361,7 +448,11 @@ export default function ClipsFeedScreen() {
                 accessibilityLabel="Delete current Reel"
                 onPress={() => {
                   impact();
-                  setConfirmDeleteClipId(currentActiveClip.id);
+                  setConfirmDeleteItem({
+                    id: currentActiveClip.id,
+                    sourceTable: currentActiveClip.sourceTable,
+                    label: currentActiveClip.mediaKind === "video" ? "video" : "photo",
+                  });
                 }}
                 className="h-10 w-10 px-0 py-0"
               >
@@ -404,6 +495,13 @@ export default function ClipsFeedScreen() {
         pagingEnabled
         showsVerticalScrollIndicator={false}
         decelerationRate="fast"
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          const idx = Math.round(e.nativeEvent.contentOffset.y / pageHeight);
+          if (idx >= 0 && idx < clipsList.length && idx !== activeIndex) {
+            setActiveIndex(idx);
+          }
+        }}
         onMomentumScrollEnd={(e) => {
           const idx = Math.round(e.nativeEvent.contentOffset.y / pageHeight);
           setActiveIndex(Math.max(0, idx));
@@ -563,7 +661,14 @@ export default function ClipsFeedScreen() {
                         heartBurstHaptic();
                         playSoundCue("petal");
                         setBurstMap((p) => ({ ...p, [item.id]: (p[item.id] ?? 0) + 1 }));
-                        if (!item.isLiveItem) toggleMemoryFavourite(item.id);
+                        if (item.isLiveItem && item.sourceTable === "memories" && live.spaceId) {
+                          void toggleMemoryFavLive({
+                            spaceId: live.spaceId,
+                            memoryId: item.id as Id<"memories">,
+                          }).catch(() => {});
+                        } else if (!item.isLiveItem) {
+                          toggleMemoryFavourite(item.id);
+                        }
                       }}
                       className="h-12 w-12 px-0 py-0"
                     >
@@ -643,14 +748,18 @@ export default function ClipsFeedScreen() {
 
                     {item.canDelete ? (
                       <GlassPill
-                        accessibilityLabel="Delete clip"
+                        accessibilityLabel="Delete reel item"
                         onPress={() => {
                           impact();
-                          setConfirmDeleteClipId(item.id);
+                          setConfirmDeleteItem({
+                            id: item.id,
+                            sourceTable: item.sourceTable,
+                            label: item.mediaKind === "video" ? "video" : "photo",
+                          });
                         }}
                         className="h-12 w-12 px-0 py-0"
                       >
-                        <SymbolView {...symbolProps("trash")} size={17} tintColor="#FFF8F0" />
+                        <SymbolView {...symbolProps("trash")} size={17} tintColor="#FFB4BE" />
                       </GlassPill>
                     ) : null}
                   </View>
@@ -741,11 +850,19 @@ export default function ClipsFeedScreen() {
                     if (!commentTargetId || !commentDraft.trim()) return;
                     success();
                     if (isLive && live.spaceId) {
-                      void addClipCommentLive({
-                        spaceId: live.spaceId,
-                        clipId: commentTargetId as Id<"clips">,
-                        body: commentDraft,
-                      }).catch(() => {});
+                      if (activeCommentClip?.sourceTable === "memories") {
+                        void addMemoryNoteLive({
+                          spaceId: live.spaceId,
+                          memoryId: commentTargetId as Id<"memories">,
+                          body: commentDraft,
+                        }).catch(() => {});
+                      } else {
+                        void addClipCommentLive({
+                          spaceId: live.spaceId,
+                          clipId: commentTargetId as Id<"clips">,
+                          body: commentDraft,
+                        }).catch(() => {});
+                      }
                     } else {
                       addClipComment(commentTargetId, commentDraft);
                     }
@@ -757,62 +874,78 @@ export default function ClipsFeedScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-      {/* Delete Clip Confirmation Modal (deletes Convex clip + R2 object cleanly) */}
+      {/* Delete Reel Confirmation Modal (works for both Videos & Photos, deleting Convex + R2 cleanly) */}
       <Modal
-        visible={Boolean(confirmDeleteClipId)}
+        visible={Boolean(confirmDeleteItem)}
         transparent
         animationType="fade"
-        onRequestClose={() => setConfirmDeleteClipId(null)}
+        onRequestClose={() => setConfirmDeleteItem(null)}
       >
-        <Pressable
-          className="flex-1 items-center justify-center bg-black/60 px-6"
-          onPress={() => setConfirmDeleteClipId(null)}
+        <View
+          className="flex-1 items-center justify-center px-6"
+          style={{ backgroundColor: "rgba(22,10,30,0.68)" }}
         >
-          <Pressable onPress={(e) => e.stopPropagation()} className="w-full max-w-[360px]">
-            <GlassSheet hero variant="elevated" className="gap-4 p-5">
-              <Text className="font-display text-[22px] text-foreground">Delete this video?</Text>
-              <Text className="text-[14px] leading-5 text-muted-foreground">
-                This permanently removes the clip from Clips, Diary, and your Cloudflare R2 storage.
-              </Text>
-              <View className="flex-row gap-2.5">
-                <GlassPill
-                  onPress={() => setConfirmDeleteClipId(null)}
-                  className="flex-1 min-h-[44px]"
-                >
-                  <Text className="text-[14px] font-medium text-foreground">Keep</Text>
-                </GlassPill>
-                <GlassPill
-                  accent
-                  accessibilityLabel="Confirm delete clip"
-                  onPress={async () => {
-                    if (!confirmDeleteClipId || !live.spaceId || deletingClip) return;
-                    setDeletingClip(true);
-                    try {
+          <GlassSheet hero variant="elevated" className="w-full max-w-[360px] gap-4 p-5">
+            <Text className="font-display text-[22px] text-foreground">
+              Delete this {confirmDeleteItem?.label ?? "moment"}?
+            </Text>
+            <Text className="text-[14px] leading-5 text-muted-foreground">
+              This permanently removes it from Reels, Memories, Diary, and Cloudflare R2 storage.
+            </Text>
+            <View className="flex-row gap-2.5 pt-1">
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setConfirmDeleteItem(null)}
+                className="flex-1 min-h-[46px] items-center justify-center rounded-full bg-white/80"
+                style={{ borderWidth: 1, borderColor: "rgba(180,110,130,0.22)" }}
+              >
+                <Text className="text-[14px] font-semibold text-foreground">Keep</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Confirm delete clip"
+                disabled={deletingClip}
+                onPress={async () => {
+                  if (!confirmDeleteItem || !live.spaceId || deletingClip) return;
+                  setDeletingClip(true);
+                  try {
+                    if (confirmDeleteItem.sourceTable === "memories") {
+                      await deleteMemoryLive({
+                        spaceId: live.spaceId,
+                        memoryId: confirmDeleteItem.id as Id<"memories">,
+                      });
+                    } else {
                       await deleteClipLive({
                         spaceId: live.spaceId,
-                        clipId: confirmDeleteClipId as Id<"clips">,
+                        clipId: confirmDeleteItem.id as Id<"clips">,
                       });
-                      setConfirmDeleteClipId(null);
-                      setSharedToast("Deleted clip & freed R2 storage ✓");
-                      setTimeout(() => setSharedToast(null), 2400);
-                    } catch {
-                      setSharedToast("Could not delete clip — try again.");
-                      setTimeout(() => setSharedToast(null), 2400);
-                    } finally {
-                      setDeletingClip(false);
                     }
-                  }}
-                  className="flex-1 min-h-[44px]"
-                  style={{ borderColor: colors.destructive }}
-                >
-                  <Text className="text-[14px] font-semibold text-destructive">
-                    {deletingClip ? "Deleting..." : "Delete"}
-                  </Text>
-                </GlassPill>
-              </View>
-            </GlassSheet>
-          </Pressable>
-        </Pressable>
+                    setConfirmDeleteItem(null);
+                    setActiveIndex((prev) => Math.max(0, prev - 1));
+                    success();
+                    setSharedToast("Deleted & freed R2 storage ✓");
+                    setTimeout(() => setSharedToast(null), 2400);
+                  } catch {
+                    setSharedToast("Could not delete — try again.");
+                    setTimeout(() => setSharedToast(null), 2400);
+                  } finally {
+                    setDeletingClip(false);
+                  }
+                }}
+                className="flex-1 min-h-[46px] items-center justify-center rounded-full"
+                style={{
+                  backgroundColor: "rgba(201, 82, 94, 0.14)",
+                  borderWidth: 1,
+                  borderColor: colors.destructive,
+                }}
+              >
+                <Text className="text-[14px] font-semibold text-destructive">
+                  {deletingClip ? "Deleting..." : "Delete"}
+                </Text>
+              </Pressable>
+            </View>
+          </GlassSheet>
+        </View>
       </Modal>
     </View>
   );

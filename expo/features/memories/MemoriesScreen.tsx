@@ -257,14 +257,12 @@ export function MemoriesScreen() {
             </Text>
           </View>
           <View className="flex-row items-center gap-2 pt-3">
-            {filter !== "collections" ? (
-              <GlassIconButton
-                icon={viewMode === "grid" ? "rectangle.grid.1x2" : "square.grid.3x3"}
-                size={42}
-                accessibilityLabel={viewMode === "grid" ? "Switch to timeline view" : "Switch to 3-column grid"}
-                onPress={() => setViewMode((m) => (m === "grid" ? "timeline" : "grid"))}
-              />
-            ) : null}
+            <GlassIconButton
+              icon="plus"
+              size={42}
+              accessibilityLabel="Add photo or clip"
+              onPress={() => router.push("/memories/add")}
+            />
             <GlassIconButton
               icon="magnifyingglass"
               size={42}
@@ -281,14 +279,14 @@ export function MemoriesScreen() {
         </View>
       </Animated.View>
 
-      {/* Top Navigation Switcher: Photos (Memories) · Clips Feed (Reels) · Diary */}
-      <Animated.View entering={enter(0)} style={{ marginBottom: 14 }}>
+      {/* Clean 2-Option Switcher: Memories (grid/moments) · Reels (photos + videos) */}
+      <Animated.View entering={enter(0)} style={{ marginBottom: 18 }}>
         <GlassSheet className="flex-row items-center gap-1.5 p-1.5" style={{ borderRadius: 999 }}>
           <Pressable
             accessibilityRole="tab"
             accessibilityState={{ selected: true }}
             onPress={() => tick()}
-            className="flex-1 min-h-[38px] items-center justify-center overflow-hidden rounded-full"
+            className="flex-1 min-h-[40px] items-center justify-center overflow-hidden rounded-full"
           >
             <LinearGradient
               colors={[...gradients.rosePeach]}
@@ -296,7 +294,7 @@ export function MemoriesScreen() {
               end={{ x: 1, y: 1 }}
               style={StyleSheet.absoluteFill}
             />
-            <Text className="text-[12.5px] font-semibold text-[#FFF8F0]">Memories</Text>
+            <Text className="text-[13px] font-semibold text-[#FFF8F0]">Memories</Text>
           </Pressable>
           <Pressable
             accessibilityRole="tab"
@@ -304,111 +302,11 @@ export function MemoriesScreen() {
               tick();
               router.push("/memories/clips");
             }}
-            className="flex-1 min-h-[38px] items-center justify-center rounded-full"
+            className="flex-1 min-h-[40px] items-center justify-center rounded-full"
           >
-            <Text className="text-[12.5px] font-semibold text-foreground">Clips Feed</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="tab"
-            onPress={() => {
-              tick();
-              router.push("/us/diary");
-            }}
-            className="flex-1 min-h-[38px] items-center justify-center rounded-full"
-          >
-            <Text className="text-[12.5px] font-semibold text-foreground">Diary</Text>
+            <Text className="text-[13px] font-semibold text-foreground">Reels</Text>
           </Pressable>
         </GlassSheet>
-      </Animated.View>
-
-      {/* Direct, clear Photo & Reel post actions for both Manthan & Saee */}
-      <Animated.View entering={enter(0)} style={{ marginBottom: 14 }}>
-        <View className="flex-row gap-2.5">
-          <GlassPill
-            accent
-            onPress={() => router.push("/memories/add?mode=photo")}
-            className="flex-1 min-h-[42px] gap-1.5 px-3 py-2"
-          >
-            <SymbolView {...symbolProps("photo")} size={14} tintColor={colors.rose} />
-            <Text className="text-[13px] font-semibold text-foreground">Post photo</Text>
-          </GlassPill>
-          <GlassPill
-            accent
-            onPress={() => router.push("/memories/add?mode=clip")}
-            className="flex-1 min-h-[42px] gap-1.5 px-3 py-2"
-          >
-            <SymbolView {...symbolProps("play.rectangle.fill")} size={14} tintColor={colors.rose} />
-            <Text className="text-[13px] font-semibold text-foreground">Post Reel</Text>
-          </GlassPill>
-        </View>
-      </Animated.View>
-
-      {/* 40px Glass Filter Pills — sized to sit cleanly on one single horizontal row */}
-      <Animated.View entering={enter(1)} style={{ marginBottom: 20 }}>
-        <View className="flex-row flex-wrap items-center" style={{ gap: 7 }}>
-          {FILTERS.map((item) => {
-            const active = filter === item.key;
-            return (
-              <GlassPill
-                key={item.key}
-                active={active}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  setFilter(item.key);
-                  if (item.key !== "collections") {
-                    setSelectedCollection(null);
-                    setSelectedLiveCollectionId(null);
-                  }
-                }}
-                style={active ? { borderColor: "#E86A92" } : undefined}
-                className="min-h-[36px] px-3 py-1.5"
-              >
-                {active ? (
-                  <LinearGradient
-                    colors={[...gradients.rosePeach]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={StyleSheet.absoluteFill}
-                  />
-                ) : null}
-                <Text
-                  className={`text-[12px] ${
-                    active ? "font-semibold text-[#FFF8F0]" : "font-medium text-muted-foreground"
-                  }`}
-                >
-                  {item.label}
-                </Text>
-              </GlassPill>
-            );
-          })}
-        </View>
-        {isLive && spaceTags.length > 0 ? (
-          <View className="mt-2.5 flex-row flex-wrap items-center gap-1.5">
-            {spaceTags.map((tag) => {
-              const activeTag = selectedTag === tag;
-              return (
-                <GlassPill
-                  key={tag}
-                  active={activeTag}
-                  onPress={() => {
-                    tick();
-                    setSelectedTag((prev) => (prev === tag ? null : tag));
-                  }}
-                  className="min-h-[30px] px-2.5 py-1"
-                >
-                  <Text
-                    className={`text-[11.5px] ${
-                      activeTag ? "font-semibold text-rose" : "font-medium text-muted-foreground"
-                    }`}
-                  >
-                    #{tag}
-                  </Text>
-                </GlassPill>
-              );
-            })}
-          </View>
-        ) : null}
       </Animated.View>
 
       {isLive ? (
@@ -533,7 +431,44 @@ export function MemoriesScreen() {
                                 </Text>
                               </Pressable>
                             ) : null}
-                            {item.isFavourite ? (
+                            {item.authorId === live.userId ? (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Delete memory"
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  impact();
+                                  if (confirmDeleteMemId === item._id && !deletingMem) {
+                                    if (!live.spaceId) return;
+                                    setDeletingMem(true);
+                                    void deleteMemoryLive({
+                                      spaceId: live.spaceId,
+                                      memoryId: item._id,
+                                    })
+                                      .then(() => {
+                                        success();
+                                        setConfirmDeleteMemId(null);
+                                      })
+                                      .catch(() => {})
+                                      .finally(() => setDeletingMem(false));
+                                  } else {
+                                    setConfirmDeleteMemId(item._id);
+                                  }
+                                }}
+                                className="absolute right-3.5 top-3.5 flex-row items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5"
+                              >
+                                <SymbolView
+                                  {...symbolProps("trash")}
+                                  size={13}
+                                  tintColor="#FFB4BE"
+                                />
+                                {confirmDeleteMemId === item._id ? (
+                                  <Text className="text-[11px] font-semibold text-[#FFB4BE]">
+                                    {deletingMem ? "..." : "Confirm"}
+                                  </Text>
+                                ) : null}
+                              </Pressable>
+                            ) : item.isFavourite ? (
                               <View className="absolute right-3.5 top-3.5 h-8 w-8 items-center justify-center rounded-full bg-black/45">
                                 <SymbolView
                                   {...symbolProps("heart.fill")}

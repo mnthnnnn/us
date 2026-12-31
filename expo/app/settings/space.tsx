@@ -545,10 +545,10 @@ export default function SharedSpaceSettingsScreen() {
 
       {isLive && live.spaceId ? (
         <>
-          <SectionHeading title="Saee's pre-filled seat" />
-          <UsCard className="mb-6 gap-3.5 p-5">
-            {memberCount < 2 ? (
-              <>
+          {memberCount < 2 ? (
+            <>
+              <SectionHeading title="Saee's pre-filled seat" />
+              <UsCard className="mb-6 gap-3.5 p-5">
                 <Text className="text-[13.5px] leading-5 text-muted-foreground">
                   Pre-fill Saee’s profile photo, name, and favourite colour now so her space feels ready the moment she creates her own private password and enters her invite code.
                 </Text>
@@ -657,18 +657,14 @@ export default function SharedSpaceSettingsScreen() {
                           setTimeout(() => setPresetSaved(false), 2000);
                         })
                         .catch((err) =>
-                          setPresetError(err instanceof Error ? err.message : "Could not save preset."),
+                          setErrorMsg(err instanceof Error ? err.message : "Could not save preset."),
                         );
                     }}
                   />
                 </View>
-              </>
-            ) : (
-              <Text className="text-[13.5px] leading-5 text-muted-foreground">
-                Saee has created her own private account and claimed her profile seat. Each person now owns and edits only their own profile.
-              </Text>
-            )}
-          </UsCard>
+              </UsCard>
+            </>
+          ) : null}
 
           <SectionHeading title="Custom memory tags" />
           <UsCard className="mb-6 gap-3 p-5">

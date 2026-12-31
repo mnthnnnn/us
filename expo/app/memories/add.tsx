@@ -110,6 +110,10 @@ export default function AddMemoryScreen() {
 
   const handleSave = async () => {
     if (!resolvedTitle) return;
+    if (isClip && live.isLive && !preparedClip) {
+      setErrorMsg("Pick a video first before posting to Reels.");
+      return;
+    }
     setErrorMsg(null);
     if (live.isLive && live.spaceId && live.actions.addMemory) {
       setUploading(true);
