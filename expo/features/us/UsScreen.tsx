@@ -55,19 +55,14 @@ export function UsScreen() {
     ? (live.spaceData?.partner?.moodText ?? livePartnerRecord?.bio) || "Tap to view card"
     : partnerProfileLocal.moodText || partnerProfileLocal.bio;
 
+  const resolvedSelfKey = live.spaceData?.profile?.avatarR2Key ?? live.warmSelfAvatarKey;
+  const resolvedPartnerKey = livePartnerRecord?.avatarR2Key ?? live.warmPartnerAvatarKey;
   const avatarUrls = useR2Urls(
     live.spaceId,
-    useMemo(
-      () => [live.spaceData?.profile?.avatarR2Key, livePartnerRecord?.avatarR2Key],
-      [live.spaceData?.profile?.avatarR2Key, livePartnerRecord?.avatarR2Key],
-    ),
+    useMemo(() => [resolvedSelfKey, resolvedPartnerKey], [resolvedPartnerKey, resolvedSelfKey]),
   );
-  const selfAvatarUrl = live.spaceData?.profile?.avatarR2Key
-    ? avatarUrls[live.spaceData.profile.avatarR2Key]
-    : undefined;
-  const partnerAvatarUrl = livePartnerRecord?.avatarR2Key
-    ? avatarUrls[livePartnerRecord.avatarR2Key]
-    : undefined;
+  const selfAvatarUrl = resolvedSelfKey ? avatarUrls[resolvedSelfKey] : undefined;
+  const partnerAvatarUrl = resolvedPartnerKey ? avatarUrls[resolvedPartnerKey] : undefined;
 
   const headerNames = isLive
     ? `${selfName} & ${partnerName}`.toUpperCase()

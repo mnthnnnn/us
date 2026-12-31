@@ -1,12 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAction, useConvexAuth, useMutation, usePaginatedQuery, useQuery } from "convex/react";
-import { usePathname } from "expo-router";
-import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform } from "react-native";
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { registerForExpoPushToken } from "@/lib/push";
+import { useR2Urls } from "@/lib/useR2Urls";
+import { getWarmItemSync, hydrateWarmStorage, setWarmItem } from "@/lib/warmStorage";
 
 const DEVICE_ID_KEY = "us.device.identifier.v1";
 
@@ -57,6 +58,8 @@ export interface LiveSpaceContextValue {
   userId: Id<"users"> | undefined;
   selfName: string;
   partnerName: string;
+  warmSelfAvatarKey?: string;
+  warmPartnerAvatarKey?: string;
   spaceData: ReturnType<typeof useSpaceQuery> | undefined;
   todayState: undefined;
   littleWindows: ReturnType<typeof useWindowsQuery> | undefined;
@@ -147,9 +150,8 @@ function LiveChatBridge({
   spaceId: Id<"spaces"> | undefined;
   children: ReactNode;
 }) {
-  const pathname = usePathname();
-  const inChat = pathname === "/chat" || pathname === "/(tabs)/chat";
-  const chatPaginated = useChatPaginatedQuery(inChat ? spaceId : undefined);
+  // Keep latest 12 messages warmly subscribed across all tabs so opening Chat renders messages in 0ms without flashing empty.
+  const chatPaginated = useChatPaginatedQuery(spaceId);
   const value = useMemo<LiveChatContextValue>(
     () => ({
       chatMessages: chatPaginated.results,
@@ -161,20 +163,72 @@ function LiveChatBridge({
   return <LiveChatContext.Provider value={value}>{children}</LiveChatContext.Provider>;
 }
 
+const WARM_SNAPSHOT_KEY = "us.warmSpaceSnapshot.v1";
+
+type WarmSpaceSnapshot = {
+  spaceId: string;
+  selfName: string;
+  partnerName: string;
+  selfAvatarKey?: string;
+  partnerAvatarKey?: string;
+};
+
+function readWarmSnapshotSync(): WarmSpaceSnapshot | null {
+  try {
+    const raw = getWarmItemSync(WARM_SNAPSHOT_KEY);
+    return raw ? (JSON.parse(raw) as WarmSpaceSnapshot) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeWarmSnapshotSync(val: WarmSpaceSnapshot | null): void {
+  setWarmItem(WARM_SNAPSHOT_KEY, val ? JSON.stringify(val) : null);
+}
+
 /**
  * Mounted inside ConvexAuthProvider so reactive queries and mutations run cleanly
  * when authenticated and signed into a real two-member space.
  */
 export function LiveSpaceBridge({ children }: { children: ReactNode }) {
   const { isLoading, isAuthenticated } = useConvexAuth();
+  const [, setWarmBump] = useState(0);
+  useEffect(() => {
+    hydrateWarmStorage([WARM_SNAPSHOT_KEY], () => setWarmBump((n) => n + 1));
+  }, []);
   const spaceData = useSpaceQuery(isAuthenticated);
+  const warmSnap = readWarmSnapshotSync();
   const spaceId = spaceData?.space?._id;
   const userId = spaceData?.userId;
-  const isLive = Boolean(isAuthenticated && spaceId);
+  const isLive = Boolean(isAuthenticated && (spaceId ?? warmSnap?.spaceId));
 
   const littleWindows = useWindowsQuery(spaceId);
   const presenceList = usePresenceQuery(spaceId);
   const homeSummary = useHomeSummaryQuery(spaceId);
+
+  const warmSelfAvatarKey = spaceData?.profile?.avatarR2Key ?? warmSnap?.selfAvatarKey;
+  const warmPartnerAvatarKey =
+    spaceData?.partner?.avatarR2Key ??
+    spaceData?.partnerPreset?.avatarR2Key ??
+    warmSnap?.partnerAvatarKey;
+
+  useR2Urls(
+    spaceId,
+    useMemo(
+      () => [
+        warmSelfAvatarKey,
+        warmPartnerAvatarKey,
+        spaceData?.space?.coverR2Key,
+        littleWindows?.[0]?.thumbR2Key ?? littleWindows?.[0]?.r2Key,
+      ],
+      [
+        littleWindows,
+        spaceData?.space?.coverR2Key,
+        warmPartnerAvatarKey,
+        warmSelfAvatarKey,
+      ],
+    ),
+  );
 
   const registerToken = useMutation(api.notifications.registerPushToken);
   const registerDevice = useMutation(api.spaces.registerDeviceSession);
@@ -246,11 +300,42 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
     }
   }, [isLive, presenceList, spaceId, updatePresence, userId]);
 
-  const selfName = spaceData?.profile?.displayName ?? "You";
+  const selfName = spaceData?.profile?.displayName ?? warmSnap?.selfName ?? "You";
   const partnerName =
     spaceData?.partner?.displayName ??
     spaceData?.partnerPreset?.displayName ??
+    warmSnap?.partnerName ??
     "Your partner";
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      writeWarmSnapshotSync(null);
+      return;
+    }
+    if (spaceId && spaceData?.profile?.displayName) {
+      writeWarmSnapshotSync({
+        spaceId: String(spaceId),
+        selfName: spaceData.profile.displayName,
+        partnerName:
+          spaceData.partner?.displayName ??
+          spaceData.partnerPreset?.displayName ??
+          "Your partner",
+        selfAvatarKey: spaceData.profile.avatarR2Key,
+        partnerAvatarKey:
+          spaceData.partner?.avatarR2Key ?? spaceData.partnerPreset?.avatarR2Key,
+      });
+    }
+  }, [
+    isAuthenticated,
+    isLoading,
+    spaceData?.partner?.avatarR2Key,
+    spaceData?.partner?.displayName,
+    spaceData?.partnerPreset?.avatarR2Key,
+    spaceData?.partnerPreset?.displayName,
+    spaceData?.profile?.avatarR2Key,
+    spaceData?.profile?.displayName,
+    spaceId,
+  ]);
 
   const value = useMemo<LiveSpaceContextValue>(
     () => ({
@@ -262,6 +347,8 @@ export function LiveSpaceBridge({ children }: { children: ReactNode }) {
       userId,
       selfName,
       partnerName,
+      warmSelfAvatarKey,
+      warmPartnerAvatarKey,
       spaceData,
       todayState: undefined,
       littleWindows,

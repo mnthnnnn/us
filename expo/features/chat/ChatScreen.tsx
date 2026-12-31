@@ -2106,12 +2106,32 @@ export function ChatScreen() {
           ) : null}
 
           {grouped.length === 0 ? (
-            <EmptyInvitation
-              title={`A quiet thread for ${selfName} & ${partnerName}`}
-              message="Send a thought, a voice note, a photo, or drop a memory card right here."
-              actionLabel="Say hello"
-              onAction={() => setComposerSeed({ value: "Thinking of you.", nonce: Date.now() })}
-            />
+            isLive && liveChat.chatStatus === "LoadingFirstPage" ? (
+              <View className="gap-2.5 py-4">
+                {[false, true, false].map((mineShimmer, idx) => (
+                  <View
+                    key={idx}
+                    className={`h-10 rounded-[16px] ${mineShimmer ? "w-[58%] self-end" : "w-[64%] self-start"}`}
+                    style={{
+                      backgroundColor: dark
+                        ? mineShimmer
+                          ? "rgba(232,106,146,0.22)"
+                          : "rgba(255,255,255,0.08)"
+                        : mineShimmer
+                          ? "rgba(232,106,146,0.16)"
+                          : "rgba(255,255,255,0.72)",
+                    }}
+                  />
+                ))}
+              </View>
+            ) : (
+              <EmptyInvitation
+                title={`A quiet thread for ${selfName} & ${partnerName}`}
+                message="Send a thought, a voice note, a photo, or drop a memory card right here."
+                actionLabel="Say hello"
+                onAction={() => setComposerSeed({ value: "Thinking of you.", nonce: Date.now() })}
+              />
+            )
           ) : (
             grouped.map((section) => (
               <View key={section.dateGroup} className="mb-4">

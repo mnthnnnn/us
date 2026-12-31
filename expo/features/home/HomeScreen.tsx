@@ -247,8 +247,10 @@ export function HomeScreen() {
       autoGlowMemPartner?.thumbR2Key ?? autoGlowMemPartner?.r2Key,
       autoGlowMemSelf?.thumbR2Key ?? autoGlowMemSelf?.r2Key,
       homeFeed?.resurfacedMemory?.thumbR2Key ?? homeFeed?.resurfacedMemory?.r2Key,
-      live.spaceData?.profile?.avatarR2Key,
-      live.spaceData?.partner?.avatarR2Key ?? live.spaceData?.partnerPreset?.avatarR2Key,
+      live.spaceData?.profile?.avatarR2Key ?? live.warmSelfAvatarKey,
+      live.spaceData?.partner?.avatarR2Key ??
+        live.spaceData?.partnerPreset?.avatarR2Key ??
+        live.warmPartnerAvatarKey,
       pendingWelcome?.photoR2Key ?? undefined,
     ],
     [
@@ -258,6 +260,8 @@ export function HomeScreen() {
       live.spaceData?.partner?.avatarR2Key,
       live.spaceData?.partnerPreset?.avatarR2Key,
       live.spaceData?.profile?.avatarR2Key,
+      live.warmPartnerAvatarKey,
+      live.warmSelfAvatarKey,
       liveMyWindow,
       livePartnerWindow,
       pendingWelcome?.photoR2Key,
@@ -350,11 +354,14 @@ export function HomeScreen() {
   const resurfacedUrl =
     (homeFeed?.resurfacedMemory?.thumbR2Key && r2Urls[homeFeed.resurfacedMemory.thumbR2Key]) ||
     (homeFeed?.resurfacedMemory?.r2Key && r2Urls[homeFeed.resurfacedMemory.r2Key]);
-  const selfAvatarUrl = live.spaceData?.profile?.avatarR2Key
-    ? r2Urls[live.spaceData.profile.avatarR2Key]
+  const resolvedSelfAvatarKey = live.spaceData?.profile?.avatarR2Key ?? live.warmSelfAvatarKey;
+  const selfAvatarUrl = resolvedSelfAvatarKey
+    ? r2Urls[resolvedSelfAvatarKey]
     : undefined;
   const resolvedPartnerAvatarKey =
-    live.spaceData?.partner?.avatarR2Key ?? live.spaceData?.partnerPreset?.avatarR2Key;
+    live.spaceData?.partner?.avatarR2Key ??
+    live.spaceData?.partnerPreset?.avatarR2Key ??
+    live.warmPartnerAvatarKey;
   const partnerAvatarUrl = resolvedPartnerAvatarKey
     ? r2Urls[resolvedPartnerAvatarKey]
     : undefined;

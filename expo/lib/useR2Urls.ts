@@ -3,10 +3,58 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { getWarmItemSync, hydrateWarmStorage, setWarmItem } from "@/lib/warmStorage";
 
 type CachedEntry = { url: string; expiresAt: number };
 
+const CACHE_STORAGE_KEY = "us.r2UrlCache.v1";
 const memoryUrlCache = new Map<string, CachedEntry>();
+let storageHydrated = false;
+
+function ingestSerializedCache(raw: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, CachedEntry>;
+    const now = Date.now();
+    let added = false;
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && typeof v.url === "string" && typeof v.expiresAt === "number" && v.expiresAt > now) {
+        if (!memoryUrlCache.has(k)) {
+          memoryUrlCache.set(k, v);
+          added = true;
+        }
+      }
+    }
+    return added;
+  } catch {
+    return false;
+  }
+}
+
+function hydrateR2CacheSync(): void {
+  if (storageHydrated) return;
+  storageHydrated = true;
+  ingestSerializedCache(getWarmItemSync(CACHE_STORAGE_KEY));
+  hydrateWarmStorage([CACHE_STORAGE_KEY], () => {
+    ingestSerializedCache(getWarmItemSync(CACHE_STORAGE_KEY));
+  });
+}
+
+function persistR2Cache(): void {
+  const now = Date.now();
+  const entries: Record<string, CachedEntry> = {};
+  let count = 0;
+  for (const [k, v] of memoryUrlCache.entries()) {
+    if (v.expiresAt > now) {
+      entries[k] = v;
+      count += 1;
+      if (count >= 120) break;
+    }
+  }
+  setWarmItem(CACHE_STORAGE_KEY, JSON.stringify(entries));
+}
+
+hydrateR2CacheSync();
 
 /**
  * Primes a freshly uploaded R2 object key with its local URI so the sender renders the photo/thumb in 0ms
@@ -18,6 +66,7 @@ export function primeR2Url(objectKey: string | undefined | null, localUrl: strin
     url: localUrl,
     expiresAt: Date.now() + 10 * 60 * 1000,
   });
+  persistR2Cache();
 }
 
 /**
@@ -25,6 +74,7 @@ export function primeR2Url(objectKey: string | undefined | null, localUrl: strin
  * returning memory-cached hits synchronously on first render and prioritizing thumbnails before full images.
  */
 function readCachedUrls(keysList: string[]): Record<string, string> {
+  hydrateR2CacheSync();
   const now = Date.now();
   const out: Record<string, string> = {};
   for (const key of keysList) {
@@ -112,6 +162,7 @@ export function useR2Urls(
               fresh[k] = v.url;
             }
           }
+          persistR2Cache();
           if (mountedRef.current && Object.keys(fresh).length > 0) {
             setResolved((prev) => ({ ...prev, ...fresh }));
           }

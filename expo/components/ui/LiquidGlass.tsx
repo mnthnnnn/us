@@ -44,11 +44,11 @@ const LIGHT_GLOWS: Record<
   DuskTone,
   { topColor: string; bottomColor: string; midColor: string }
 > = {
-  dusk: { topColor: "#FFD9E2", bottomColor: "#FFE3C7", midColor: "#FBE5EA" },
-  warm: { topColor: "#FFE3C7", bottomColor: "#FFD9E2", midColor: "#FFF0DD" },
-  rose: { topColor: "#FFD4DF", bottomColor: "#FFE3C7", midColor: "#FDE2EA" },
-  dawn: { topColor: "#FFE3C7", bottomColor: "#FFD9E2", midColor: "#F9D6DF" },
-  midnight: { topColor: "#F2DCE8", bottomColor: "#FFE3C7", midColor: "#EAD6E6" },
+  dusk: { topColor: "#FFD7E2", bottomColor: "#FFE2C4", midColor: "#FCE5EC" },
+  warm: { topColor: "#FFE2C4", bottomColor: "#FFD7E2", midColor: "#FFF1DF" },
+  rose: { topColor: "#FFD2DF", bottomColor: "#FFE2C4", midColor: "#FDE2EA" },
+  dawn: { topColor: "#FFE2C4", bottomColor: "#FFD7E2", midColor: "#FAD8E2" },
+  midnight: { topColor: "#FADBE6", bottomColor: "#FFE4CA", midColor: "#F6E2EE" },
 };
 
 const DARK_GLOWS: Record<
@@ -56,9 +56,9 @@ const DARK_GLOWS: Record<
   { topColor: string; bottomColor: string; midColor: string }
 > = {
   dusk: {
-    topColor: "rgba(232, 106, 146, 0.24)",
-    bottomColor: "rgba(242, 169, 59, 0.18)",
-    midColor: "rgba(156, 90, 168, 0.18)",
+    topColor: "rgba(238, 116, 154, 0.34)",
+    bottomColor: "rgba(246, 180, 76, 0.24)",
+    midColor: "rgba(172, 103, 184, 0.24)",
   },
   warm: {
     topColor: "rgba(242, 169, 59, 0.22)",
@@ -315,8 +315,8 @@ export function DuskBackdrop({
           <LinearGradient
             colors={
               dark
-                ? ["rgba(38, 18, 62, 0.35)", "transparent"]
-                : ["rgba(107, 61, 94, 0.08)", "transparent"]
+                ? ["rgba(238, 116, 154, 0.14)", "transparent"]
+                : ["rgba(255, 224, 234, 0.42)", "transparent"]
             }
             style={StyleSheet.absoluteFill}
           />
@@ -330,7 +330,7 @@ export function DuskBackdrop({
                 width: star.size,
                 height: star.size,
                 borderRadius: star.size,
-                backgroundColor: dark ? "#FFE8B8" : "#C98D5A",
+                backgroundColor: dark ? "#FFE8B8" : "#DF9D66",
                 opacity: star.opacity,
                 ...(Platform.OS === "web"
                   ? ({

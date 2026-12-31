@@ -155,7 +155,8 @@ export function PairMark({ size = 40 }: { size?: number }) {
 }
 
 /**
- * Custom SVG US Brand Logo Mark (interlocking two-circles emblem + sculpted serif US monogram + heart spark).
+ * Editorial US Brand Logo Lockup: glowing interlocking rings mark paired with
+ * Fraunces serif "US" typography and a rose-marigold heart jewel.
  */
 export function UsBrandLogo({
   size = "sm",
@@ -167,98 +168,58 @@ export function UsBrandLogo({
   const uid = useId();
   const dark = useAppColorScheme() === "dark";
   const isLightInk = light || dark;
-  const width = size === "lg" ? 186 : size === "md" ? 138 : 112;
-  const height = Math.round((width * 44) / 124);
 
-  const inkPrimary = isLightInk ? "#FFF8F0" : "#3D1E3A";
-  const inkSecondary = isLightInk ? "#FFE3C7" : "#6B2E4E";
+  const markSize = size === "lg" ? 46 : size === "md" ? 36 : 30;
+  const wordSize = size === "lg" ? 28 : size === "md" ? 22 : 18;
+  const wordLine = size === "lg" ? 32 : size === "md" ? 26 : 22;
+  const jewelSize = size === "lg" ? 11 : size === "md" ? 9 : 7.5;
+  const gap = size === "lg" ? 8 : size === "md" ? 6 : 5;
+
+  const inkColor = isLightInk ? "#FFF6EE" : "#3A1C37";
 
   return (
     <View
       accessible
       accessibilityLabel="US logo mark"
-      style={{ width, height, alignItems: "center", justifyContent: "center" }}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap,
+        flexShrink: 0,
+      }}
     >
-      <Svg width={width} height={height} viewBox="0 0 124 44" fill="none">
-        <Defs>
-          <SvgLinearGradient id={`usRingL-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <Stop offset="0%" stopColor={isLightInk ? "#FFFFFF" : "#E86A92"} stopOpacity={0.95} />
-            <Stop offset="100%" stopColor="#FF9E7A" stopOpacity={0.95} />
-          </SvgLinearGradient>
-          <SvgLinearGradient id={`usRingR-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <Stop offset="0%" stopColor="#F2A93B" stopOpacity={0.95} />
-            <Stop offset="100%" stopColor="#E86A92" stopOpacity={0.95} />
-          </SvgLinearGradient>
-          <SvgLinearGradient id={`usMono-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <Stop offset="0%" stopColor={inkPrimary} />
-            <Stop offset="100%" stopColor={inkSecondary} />
-          </SvgLinearGradient>
-        </Defs>
-
-        {/* Two interlocking circles mark */}
-        <Circle
-          cx="17"
-          cy="22"
-          r="12"
-          fill={isLightInk ? "rgba(255, 217, 226, 0.22)" : "rgba(255, 217, 226, 0.42)"}
-          stroke={`url(#usRingL-${uid})`}
-          strokeWidth="2.1"
-        />
-        <Circle
-          cx="29"
-          cy="22"
-          r="12"
-          fill={isLightInk ? "rgba(255, 227, 199, 0.18)" : "rgba(255, 227, 199, 0.38)"}
-          stroke={`url(#usRingR-${uid})`}
-          strokeWidth="2.1"
-        />
-        <Path
-          d="M23 26.2 C22.8 26 19.3 23.4 19.3 20.9 C19.3 19.5 20.3 18.5 21.6 18.5 C22.3 18.5 22.8 18.9 23 19.5 C23.2 18.9 23.7 18.5 24.4 18.5 C25.7 18.5 26.7 19.5 26.7 20.9 C26.7 23.4 23.2 26 23 26.2 Z"
-          fill="#E86A92"
-        />
-
-        {/* Sculpted editorial vector U (high-contrast vertical stem + tapered curve + serifs) */}
-        <Path
-          d="M50 10.5 H57.5 M53.5 10.5 V25.2 C53.5 31.8 57.5 35.8 63.4 35.8 C69.1 35.8 73 31.8 73 25.2 V10.5 M69.6 10.5 H76.2"
-          stroke={`url(#usMono-${uid})`}
-          strokeWidth="2.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <Path
-          d="M54.8 11 V24.5"
-          stroke={`url(#usMono-${uid})`}
-          strokeWidth="4.2"
-          strokeLinecap="round"
-        />
-
-        {/* Sculpted editorial vector S (weighted spine + refined top/bottom terminals) */}
-        <Path
-          d="M101.5 13.6 C100.1 10.6 96.7 9.2 92.6 9.4 C87.3 9.6 83.8 12.4 83.8 16.1 C83.8 19.9 87.6 21.4 93.1 22.6 C98.7 23.8 102.8 25.3 102.8 29.5 C102.8 33.5 98.5 36.1 92.6 35.9 C87.6 35.7 84.1 33.8 82.9 30.8"
-          stroke={`url(#usMono-${uid})`}
-          strokeWidth="2.9"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <Path
-          d="M87.4 19.4 C90.6 21.2 96.2 22.6 99.6 24.7"
-          stroke={`url(#usMono-${uid})`}
-          strokeWidth="4.0"
-          strokeLinecap="round"
-        />
-        <Path
-          d="M101.5 10.6 V14.6 M82.9 30 V34"
-          stroke={`url(#usMono-${uid})`}
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        />
-
-        {/* Floating rose->marigold heart jewel beside S */}
-        <Path
-          d="M113 15.2 C112.7 14.9 108.5 11.9 108.5 9.1 C108.5 7.5 109.7 6.3 111.2 6.3 C112.1 6.3 112.7 6.8 113 7.5 C113.3 6.8 113.9 6.3 114.8 6.3 C116.3 6.3 117.5 7.5 117.5 9.1 C117.5 11.9 113.3 14.9 113 15.2 Z"
-          fill={`url(#usRingR-${uid})`}
-        />
-      </Svg>
+      <PairMark size={markSize} />
+      <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+        <Text
+          allowFontScaling={false}
+          style={{
+            fontFamily: "Fraunces_600SemiBold",
+            fontSize: wordSize,
+            lineHeight: wordLine,
+            letterSpacing: size === "lg" ? 0.6 : 0.3,
+            color: inkColor,
+          }}
+        >
+          US
+        </Text>
+        <Svg
+          width={jewelSize}
+          height={jewelSize}
+          viewBox="0 0 12 12"
+          style={{ marginLeft: 2, marginTop: size === "lg" ? 3 : 2 }}
+        >
+          <Defs>
+            <SvgLinearGradient id={`usJewel-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <Stop offset="0%" stopColor="#F5B24C" />
+              <Stop offset="100%" stopColor="#EA6A93" />
+            </SvgLinearGradient>
+          </Defs>
+          <Path
+            d="M6 10.6 C5.7 10.3 1.4 7.1 1.4 4.1 C1.4 2.4 2.7 1.2 4.3 1.2 C5.2 1.2 5.8 1.7 6 2.4 C6.2 1.7 6.8 1.2 7.7 1.2 C9.3 1.2 10.6 2.4 10.6 4.1 C10.6 7.1 6.3 10.3 6 10.6 Z"
+            fill={`url(#usJewel-${uid})`}
+          />
+        </Svg>
+      </View>
     </View>
   );
 }
