@@ -59,7 +59,10 @@ type DomWin = {
   };
   Blob?: new (parts: unknown[], opts?: { type?: string }) => { size: number };
   MediaRecorder?: {
-    new (stream: unknown, opts: { mimeType?: string; videoBitsPerSecond: number; audioBitsPerSecond: number }): {
+    new (
+      stream: unknown,
+      opts?: { mimeType?: string; videoBitsPerSecond?: number; audioBitsPerSecond?: number },
+    ): {
       start: (ms?: number) => void;
       stop: () => void;
       ondataavailable: ((e: { data: { size: number } }) => void) | null;
@@ -276,15 +279,16 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
       posterEncoded = await createFallbackPoster();
     }
 
-    // Transcode on web ONLY when resolution exceeds 720p or file exceeds 12 MB, AND verify real painted frames (never black).
+    // Transcode on web whenever resolution exceeds 720p or file exceeds 12 MB, AND verify real painted frames.
     if (!alreadyCompact && g.MediaRecorder && g.Blob) {
       const canvas = g.document.createElement("canvas") as DomCanvas;
       canvas.width = targetDims.width;
       canvas.height = targetDims.height;
       const ctx = canvas.getContext("2d");
-      const canvasStream = canvas.captureStream?.(30) as
+      const canvasStream = canvas.captureStream?.(24) as
         | { getVideoTracks?: () => unknown[]; addTrack?: (t: unknown) => void }
         | undefined;
+      let hasAudioTrack = false;
       try {
         const srcStream = (
           video as unknown as { captureStream?: () => { getAudioTracks?: () => unknown[] } }
@@ -292,67 +296,94 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
         const audioTrack = srcStream?.getAudioTracks?.()[0];
         if (audioTrack && canvasStream?.addTrack) {
           canvasStream.addTrack(audioTrack);
+          hasAudioTrack = true;
         }
       } catch {
-        // Silent video fallback if audio capture is restricted by browser origin policy.
+        // Silent video fallback if browser restricts audio capture.
       }
-      const mime = g.MediaRecorder.isTypeSupported?.("video/mp4")
-        ? "video/mp4"
-        : g.MediaRecorder.isTypeSupported?.("video/webm;codecs=vp8,opus")
-          ? "video/webm;codecs=vp8,opus"
-          : "video/webm";
 
-      if (canvasStream && ctx) {
+      const candidates = [
+        "video/mp4;codecs=avc1.42E01E",
+        "video/mp4",
+        "video/webm;codecs=vp8,opus",
+        "video/webm;codecs=vp8",
+        "video/webm",
+      ];
+      const supportedMime =
+        candidates.find((c) => g.MediaRecorder?.isTypeSupported?.(c)) ?? "";
+
+      const createSafeRecorder = () => {
+        const MediaRecorderCtor = g.MediaRecorder;
+        if (!MediaRecorderCtor || !canvasStream) return null;
+        try {
+          return new MediaRecorderCtor(canvasStream, {
+            ...(supportedMime ? { mimeType: supportedMime } : {}),
+            videoBitsPerSecond: MEDIA_CAPS.clip.maxBitrateBps,
+            ...(hasAudioTrack ? { audioBitsPerSecond: MEDIA_CAPS.clip.audioBitrateBps } : {}),
+          });
+        } catch {
+          try {
+            return new MediaRecorderCtor(canvasStream, {
+              videoBitsPerSecond: MEDIA_CAPS.clip.maxBitrateBps,
+            });
+          } catch {
+            try {
+              return new MediaRecorderCtor(canvasStream);
+            } catch {
+              return null;
+            }
+          }
+        }
+      };
+
+      const recorder = createSafeRecorder();
+      if (canvasStream && ctx && recorder) {
         const chunks: unknown[] = [];
-        const recorder = new g.MediaRecorder(canvasStream, {
-          mimeType: mime,
-          videoBitsPerSecond: MEDIA_CAPS.clip.maxBitrateBps,
-          audioBitsPerSecond: MEDIA_CAPS.clip.audioBitrateBps,
-        });
         recorder.ondataavailable = (ev) => {
           if (ev.data.size > 0) chunks.push(ev.data);
         };
 
+        const mimeOutType = supportedMime.startsWith("video/mp4")
+          ? "video/mp4"
+          : "video/webm";
         const BlobCtor = g.Blob;
         const donePromise = new Promise<{ size: number }>((resolve) => {
-          recorder.onstop = () => resolve(new BlobCtor(chunks, { type: mime.split(";")[0] }));
+          recorder.onstop = () => resolve(new BlobCtor(chunks, { type: mimeOutType }));
         });
 
         let paintedNonBlank = false;
-        video.currentTime = 0;
-        recorder.start(250);
-        await video.play().catch(() => {});
-
-        const drawLoop = () => {
-          if (video.paused || video.ended) return;
+        const samplePaintedFrame = () => {
           ctx.drawImage(video, 0, 0, targetDims.width, targetDims.height);
-          if (!paintedNonBlank && ctx.getImageData) {
-            try {
+          if (paintedNonBlank || !ctx.getImageData) return;
+          try {
+            const pts = [
+              [0.25, 0.25],
+              [0.5, 0.5],
+              [0.75, 0.75],
+            ];
+            for (const [fx, fy] of pts) {
               const px = ctx.getImageData(
-                Math.floor(targetDims.width / 2),
-                Math.floor(targetDims.height / 2),
+                Math.floor(targetDims.width * fx),
+                Math.floor(targetDims.height * fy),
                 1,
                 1,
               ).data;
               if ((px[0] || 0) + (px[1] || 0) + (px[2] || 0) > 6) {
                 paintedNonBlank = true;
+                return;
               }
-            } catch {
-              paintedNonBlank = true;
             }
+          } catch {
+            paintedNonBlank = true;
           }
-          requestAnimationFrame(drawLoop);
         };
-        requestAnimationFrame(drawLoop);
 
+        // Seek back to frame 0 cleanly and paint initial frame before recording starts.
+        video.currentTime = 0;
         await new Promise<void>((resolve) => {
-          const limitMs = Math.min(durationSec, 20) * 1000 + 350;
-          const timer = setTimeout(() => {
-            video.pause();
-            resolve();
-          }, limitMs);
+          const timer = setTimeout(resolve, 450);
           video.addEventListener(
-            "ended",
+            "seeked",
             () => {
               clearTimeout(timer);
               resolve();
@@ -360,11 +391,67 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
             { once: true },
           );
         });
-        recorder.stop();
+        samplePaintedFrame();
+
+        recorder.start(250);
+        let playStarted = false;
+        try {
+          await video.play();
+          playStarted = !video.paused;
+        } catch {
+          playStarted = false;
+        }
+
+        if (playStarted) {
+          const drawTimer = setInterval(() => {
+            if (!video.ended) samplePaintedFrame();
+          }, 40);
+          await new Promise<void>((resolve) => {
+            const limitMs = Math.min(durationSec, 20) * 1000 + 350;
+            const timer = setTimeout(() => {
+              video.pause();
+              resolve();
+            }, limitMs);
+            video.addEventListener(
+              "ended",
+              () => {
+                clearTimeout(timer);
+                resolve();
+              },
+              { once: true },
+            );
+          });
+          clearInterval(drawTimer);
+        } else {
+          // Safari/PWA fallback when video.play() was blocked by expired picker gesture: step-seek frames cleanly.
+          const stepSec = 1 / 12;
+          const maxStepDur = Math.min(durationSec, 12);
+          for (let t = 0; t <= maxStepDur; t += stepSec) {
+            video.currentTime = t;
+            await new Promise<void>((resolve) => {
+              const timer = setTimeout(resolve, 140);
+              video.addEventListener(
+                "seeked",
+                () => {
+                  clearTimeout(timer);
+                  resolve();
+                },
+                { once: true },
+              );
+            });
+            samplePaintedFrame();
+          }
+        }
+
+        try {
+          recorder.stop();
+        } catch {
+          // Ignore if already stopped
+        }
         const outBlob = await donePromise;
         if (outBlob.size > 4096 && paintedNonBlank) {
           const outUrl = g.URL.createObjectURL(outBlob);
-          const isMp4 = mime.startsWith("video/mp4");
+          const isMp4 = mimeOutType === "video/mp4";
           return {
             uri: outUrl,
             mimeType: isMp4 ? "video/mp4" : "video/webm",
@@ -389,8 +476,7 @@ async function extractWebPosterAndTranscodeIfNeeded(input: {
     });
     if (!check.ok) {
       throw new Error(
-        check.reason ??
-          "On browser/PWA, select a <=720p MP4/MOV clip under 12 MB (or upload directly from the Android app).",
+        "This video is taller than 720p and this browser couldn't resize it automatically — in iPhone picker tap Options > Medium size, or pick a <=720p clip.",
       );
     }
 
