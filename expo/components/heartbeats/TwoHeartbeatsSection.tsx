@@ -154,11 +154,13 @@ export function TwoHeartbeatsSection({ variant }: { variant: "full" | "card" }) 
     isLive && live.spaceId ? { spaceId: live.spaceId } : "skip",
   );
 
+  const resolvedPartnerKey =
+    live.spaceData?.partner?.avatarR2Key ?? live.spaceData?.partnerPreset?.avatarR2Key;
   const r2Urls = useR2Urls(
     live.spaceId,
     useMemo(
-      () => [live.spaceData?.profile?.avatarR2Key, live.spaceData?.partner?.avatarR2Key],
-      [live.spaceData?.partner?.avatarR2Key, live.spaceData?.profile?.avatarR2Key],
+      () => [live.spaceData?.profile?.avatarR2Key, resolvedPartnerKey],
+      [resolvedPartnerKey, live.spaceData?.profile?.avatarR2Key],
     ),
   );
 
@@ -171,9 +173,7 @@ export function TwoHeartbeatsSection({ variant }: { variant: "full" | "card" }) 
   const selfAvatarUrl = live.spaceData?.profile?.avatarR2Key
     ? r2Urls[live.spaceData.profile.avatarR2Key]
     : undefined;
-  const partnerAvatarUrl = live.spaceData?.partner?.avatarR2Key
-    ? r2Urls[live.spaceData.partner.avatarR2Key]
-    : undefined;
+  const partnerAvatarUrl = resolvedPartnerKey ? r2Urls[resolvedPartnerKey] : undefined;
   const selfAvatarSrc = isLive && selfAvatarUrl ? { uri: selfAvatarUrl } : previewSelf.uri ? { uri: previewSelf.uri } : null;
   const partnerAvatarSrc = isLive && partnerAvatarUrl ? { uri: partnerAvatarUrl } : previewPartner.uri ? { uri: previewPartner.uri } : null;
 

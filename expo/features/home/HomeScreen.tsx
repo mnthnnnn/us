@@ -248,7 +248,7 @@ export function HomeScreen() {
       autoGlowMemSelf?.thumbR2Key ?? autoGlowMemSelf?.r2Key,
       homeFeed?.resurfacedMemory?.thumbR2Key ?? homeFeed?.resurfacedMemory?.r2Key,
       live.spaceData?.profile?.avatarR2Key,
-      live.spaceData?.partner?.avatarR2Key,
+      live.spaceData?.partner?.avatarR2Key ?? live.spaceData?.partnerPreset?.avatarR2Key,
       pendingWelcome?.photoR2Key ?? undefined,
     ],
     [
@@ -256,6 +256,7 @@ export function HomeScreen() {
       autoGlowMemSelf,
       homeFeed?.resurfacedMemory,
       live.spaceData?.partner?.avatarR2Key,
+      live.spaceData?.partnerPreset?.avatarR2Key,
       live.spaceData?.profile?.avatarR2Key,
       liveMyWindow,
       livePartnerWindow,
@@ -352,8 +353,10 @@ export function HomeScreen() {
   const selfAvatarUrl = live.spaceData?.profile?.avatarR2Key
     ? r2Urls[live.spaceData.profile.avatarR2Key]
     : undefined;
-  const partnerAvatarUrl = live.spaceData?.partner?.avatarR2Key
-    ? r2Urls[live.spaceData.partner.avatarR2Key]
+  const resolvedPartnerAvatarKey =
+    live.spaceData?.partner?.avatarR2Key ?? live.spaceData?.partnerPreset?.avatarR2Key;
+  const partnerAvatarUrl = resolvedPartnerAvatarKey
+    ? r2Urls[resolvedPartnerAvatarKey]
     : undefined;
 
   const previewPartnerUri = usePreviewPhotoUri(isSaee ? "manthan" : "saee");

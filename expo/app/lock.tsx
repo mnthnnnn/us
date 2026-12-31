@@ -60,18 +60,20 @@ export default function AppLockScreen() {
   const selfName = isLive ? live.selfName : isSaee ? "Saee" : "Manthan";
   const partnerName = isLive ? live.partnerName : isSaee ? "Manthan" : "Saee";
 
+  const resolvedPartnerKey =
+    live.spaceData?.partner?.avatarR2Key ?? live.spaceData?.partnerPreset?.avatarR2Key;
   const avatarUrls = useR2Urls(
     live.spaceId,
     useMemo(
-      () => [live.spaceData?.profile?.avatarR2Key, live.spaceData?.partner?.avatarR2Key],
-      [live.spaceData?.partner?.avatarR2Key, live.spaceData?.profile?.avatarR2Key],
+      () => [live.spaceData?.profile?.avatarR2Key, resolvedPartnerKey],
+      [resolvedPartnerKey, live.spaceData?.profile?.avatarR2Key],
     ),
   );
   const selfAvatarUrl = live.spaceData?.profile?.avatarR2Key
     ? avatarUrls[live.spaceData.profile.avatarR2Key]
     : undefined;
-  const partnerAvatarUrl = live.spaceData?.partner?.avatarR2Key
-    ? avatarUrls[live.spaceData.partner.avatarR2Key]
+  const partnerAvatarUrl = resolvedPartnerKey
+    ? avatarUrls[resolvedPartnerKey]
     : undefined;
   const selfPreview = usePreviewPhotoUri(isSaee ? "saee" : "manthan");
   const partnerPreview = usePreviewPhotoUri(isSaee ? "manthan" : "saee");

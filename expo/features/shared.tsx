@@ -516,6 +516,7 @@ export function ListRow({
           if (!reduce) tilt.value = withSpring(0, { dampingRatio: 0.84, duration: 220 });
         }}
         onPress={() => {
+          if (!reduce) tilt.value = withSpring(0, { dampingRatio: 0.88, duration: 160 });
           tick();
           onPress();
         }}
@@ -754,6 +755,7 @@ export function PrimaryAction({ label, onPress, disabled }: { label: string; onP
           if (!reduce) scale.value = withSpring(1, { dampingRatio: 0.85, duration: 220 });
         }}
         onPress={() => {
+          if (!reduce) scale.value = withSpring(1, { dampingRatio: 0.85, duration: 160 });
           tick();
           onPress();
         }}
@@ -963,26 +965,14 @@ export function PaperPage({
 
   const top = Platform.OS === "ios" ? Math.max(22, insets.top + 6) : insets.top + 22;
   const bottom = Platform.OS === "web" ? tabClearance + 44 : 48;
-  const reduce = useReduceMotion();
-  const scrollDepthStyle = useAnimatedStyle(() => {
-    if (reduce || !scroll) return {};
-    const clamped = Math.max(-28, Math.min(28, scrollY.value * 0.045));
-    return {
-      transform: [
-        { perspective: 1100 },
-        { translateY: -clamped * 0.18 },
-        { rotateX: `${Math.min(1.4, Math.max(-1.4, scrollY.value * 0.002))}deg` },
-      ],
-    };
-  });
 
   const content = (
-    <Animated.View
+    <View
       className="w-full max-w-[520px] self-center px-5"
-      style={[{ paddingTop: top, paddingBottom: bottom + extraBottom }, scrollDepthStyle]}
+      style={{ paddingTop: top, paddingBottom: bottom + extraBottom }}
     >
       {children}
-    </Animated.View>
+    </View>
   );
 
   return (

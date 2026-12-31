@@ -37,21 +37,22 @@ export default function PartnerProfileScreen() {
   const [blockJokeOpen, setBlockJokeOpen] = useState(false);
   const [blockBurstKey, setBlockBurstKey] = useState(0);
 
+  const livePartnerRecord = live.spaceData?.partner ?? live.spaceData?.partnerPreset;
   const partnerName = isLive ? live.partnerName : localPartner.displayName;
-  const nickname = isLive ? live.spaceData?.partner?.nickname : localPartner.nickname;
-  const bio = isLive ? live.spaceData?.partner?.bio : localPartner.bio;
-  const birthday = isLive ? live.spaceData?.partner?.birthday : localPartner.birthday;
+  const nickname = isLive ? livePartnerRecord?.nickname : localPartner.nickname;
+  const bio = isLive ? livePartnerRecord?.bio : localPartner.bio;
+  const birthday = isLive ? livePartnerRecord?.birthday : localPartner.birthday;
   const favoriteColor = isLive
-    ? live.spaceData?.partner?.favoriteColor ?? "#E86A92"
+    ? livePartnerRecord?.favoriteColor ?? "#E86A92"
     : localPartner.favoriteColor;
   const moodText = isLive ? live.spaceData?.partner?.moodText : localPartner.moodText;
 
   const avatarUrls = useR2Urls(
     live.spaceId,
-    useMemo(() => [live.spaceData?.partner?.avatarR2Key], [live.spaceData?.partner?.avatarR2Key]),
+    useMemo(() => [livePartnerRecord?.avatarR2Key], [livePartnerRecord?.avatarR2Key]),
   );
   const avatarUrl =
-    live.spaceData?.partner?.avatarR2Key && avatarUrls[live.spaceData.partner.avatarR2Key];
+    livePartnerRecord?.avatarR2Key && avatarUrls[livePartnerRecord.avatarR2Key];
 
   const livePartnerPresence = isLive
     ? live.presenceList?.find((p) => p.userId !== live.userId)
@@ -94,6 +95,18 @@ export default function PartnerProfileScreen() {
           active
           pulse
         />
+
+        {isLive && (live.spaceData?.memberCount ?? 1) < 2 ? (
+          <GlassPill
+            accent
+            onPress={() => router.push("/settings/space")}
+            className="min-h-[34px] px-3.5 py-1"
+          >
+            <Text className="text-[12px] font-semibold text-rose">
+              {avatarUrl ? "Update Saee’s pre-setup ›" : "Set Saee’s photo & details ›"}
+            </Text>
+          </GlassPill>
+        ) : null}
 
         <View className="items-center gap-1">
           <Text className="font-display text-[28px] leading-8 text-foreground">{partnerName}</Text>

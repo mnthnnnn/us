@@ -43,29 +43,30 @@ export function UsScreen() {
   const partnerRole = isSaee ? "manthan" : "saee";
   const partnerProfileLocal = state.profiles[partnerRole];
 
+  const livePartnerRecord = live.spaceData?.partner ?? live.spaceData?.partnerPreset;
   const selfName = isLive ? live.selfName : selfProfileLocal.displayName;
   const partnerName = isLive ? live.partnerName : partnerProfileLocal.displayName;
   const selfColor = isLive ? live.spaceData?.profile?.favoriteColor ?? "#E86A92" : selfProfileLocal.favoriteColor;
-  const partnerColor = isLive ? live.spaceData?.partner?.favoriteColor ?? "#F2A93B" : partnerProfileLocal.favoriteColor;
+  const partnerColor = isLive ? livePartnerRecord?.favoriteColor ?? "#F2A93B" : partnerProfileLocal.favoriteColor;
   const selfStatus = isLive
     ? live.spaceData?.profile?.moodText || live.spaceData?.profile?.bio || "Tap to edit profile"
     : selfProfileLocal.moodText || selfProfileLocal.bio;
   const partnerStatus = isLive
-    ? live.spaceData?.partner?.moodText || live.spaceData?.partner?.bio || "Tap to view card"
+    ? (live.spaceData?.partner?.moodText ?? livePartnerRecord?.bio) || "Tap to view card"
     : partnerProfileLocal.moodText || partnerProfileLocal.bio;
 
   const avatarUrls = useR2Urls(
     live.spaceId,
     useMemo(
-      () => [live.spaceData?.profile?.avatarR2Key, live.spaceData?.partner?.avatarR2Key],
-      [live.spaceData?.partner?.avatarR2Key, live.spaceData?.profile?.avatarR2Key],
+      () => [live.spaceData?.profile?.avatarR2Key, livePartnerRecord?.avatarR2Key],
+      [live.spaceData?.profile?.avatarR2Key, livePartnerRecord?.avatarR2Key],
     ),
   );
   const selfAvatarUrl = live.spaceData?.profile?.avatarR2Key
     ? avatarUrls[live.spaceData.profile.avatarR2Key]
     : undefined;
-  const partnerAvatarUrl = live.spaceData?.partner?.avatarR2Key
-    ? avatarUrls[live.spaceData.partner.avatarR2Key]
+  const partnerAvatarUrl = livePartnerRecord?.avatarR2Key
+    ? avatarUrls[livePartnerRecord.avatarR2Key]
     : undefined;
 
   const headerNames = isLive

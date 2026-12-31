@@ -58,7 +58,7 @@ export default function WebTabsLayout() {
 
   return (
     <Tabs
-      screenOptions={{ headerShown: false, animation: "shift" }}
+      screenOptions={{ headerShown: false, lazy: false }}
       tabBar={(props) => <FloatingTabBar {...props} />}
     >
       {tabs.map((tab) => (

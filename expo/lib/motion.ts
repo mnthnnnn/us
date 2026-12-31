@@ -186,9 +186,9 @@ function markSeen(screen: string) {
   else AsyncStorage.setItem(SEEN_KEY, JSON.stringify(all)).catch(() => {});
 }
 
-const RISE = 16;
-const STAGGER = 32;
-const STAGGERED = 5;
+const RISE = 12;
+const STAGGER = 22;
+const STAGGERED = 4;
 
 function rise(delay: number): EntryExitAnimationFunction {
   return () => {
@@ -196,15 +196,13 @@ function rise(delay: number): EntryExitAnimationFunction {
     return {
       initialValues: {
         opacity: 0,
-        transform: [{ perspective: 900 }, { translateY: RISE }, { scale: 0.962 }, { rotateX: "4.5deg" }],
+        transform: [{ translateY: RISE }, { scale: 0.98 }],
       },
       animations: {
-        opacity: withDelay(delay, withTiming(1, { duration: 165 })),
+        opacity: withDelay(delay, withTiming(1, { duration: 150 })),
         transform: [
-          { perspective: 900 },
-          { translateY: withDelay(delay, withSpring(0, { dampingRatio: 0.84, duration: 360 })) },
-          { scale: withDelay(delay, withSpring(1, { dampingRatio: 0.84, duration: 360 })) },
-          { rotateX: withDelay(delay, withSpring("0deg", { dampingRatio: 0.84, duration: 360 })) },
+          { translateY: withDelay(delay, withSpring(0, { dampingRatio: 0.9, duration: 240 })) },
+          { scale: withDelay(delay, withSpring(1, { dampingRatio: 0.9, duration: 240 })) },
         ],
       },
     };
@@ -212,13 +210,15 @@ function rise(delay: number): EntryExitAnimationFunction {
 }
 
 /**
- * `entering={enter(i)}` for a screen's blocks in reading order: gives smooth 3D perspective entrance
- * whenever switching menus/tabs (automatically disabled under OS Reduce Motion).
+ * `entering={enter(i)}` for a screen's blocks. On Web/PWA we skip Reanimated's Layout entering
+ * initialValues (which can stall invisible during rapid tab/stack transitions) while keeping
+ * snappy 60fps spring cascades on native iOS/Android.
  */
 export function useEntrance(screen: string): (index?: number) => EntryExitAnimationFunction | undefined {
   const reduceMotion = useReduceMotion();
   useEffect(() => {
     if (seenLoaded) markSeen(screen);
   }, [screen]);
-  return (index = 0) => (!reduceMotion ? rise(Math.min(index, STAGGERED) * STAGGER) : undefined);
+  return (index = 0) =>
+    Platform.OS !== "web" && !reduceMotion ? rise(Math.min(index, STAGGERED) * STAGGER) : undefined;
 }

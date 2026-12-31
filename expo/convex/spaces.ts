@@ -450,8 +450,8 @@ export const presetPartnerSeat = mutation({
       partnerPreset: {
         displayName:
           args.displayName !== undefined
-            ? args.displayName.trim().slice(0, 60) || undefined
-            : prev?.displayName,
+            ? args.displayName.trim().slice(0, 60) || prev?.displayName || "Saee"
+            : prev?.displayName || "Saee",
         nickname:
           args.nickname !== undefined ? args.nickname.trim().slice(0, 40) || undefined : prev?.nickname,
         bio: args.bio !== undefined ? args.bio.trim().slice(0, 240) || undefined : prev?.bio,

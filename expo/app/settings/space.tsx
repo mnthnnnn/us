@@ -4,9 +4,16 @@ import { SymbolView } from "expo-symbols";
 import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 
-import { DateSelectField } from "@/components/ui/DateSelectField";
 import { Toggle } from "@/components/native/Toggle";
-import { DuskPhotoFrame, GlassPill, GlassSheet, setAtmosphereRuntime } from "@/components/ui/LiquidGlass";
+import { CircleAvatarCropModal } from "@/components/ui/CircleAvatarCropModal";
+import { DateSelectField } from "@/components/ui/DateSelectField";
+import {
+  DuskPhotoFrame,
+  GlassAvatarRing,
+  GlassPill,
+  GlassSheet,
+  setAtmosphereRuntime,
+} from "@/components/ui/LiquidGlass";
 import { DEFAULT_DAYS_START_DATE } from "@/convex/lib/daysCounter";
 import { api } from "@/convex/_generated/api";
 import {
@@ -23,7 +30,8 @@ import {
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
 import { success, tick } from "@/lib/haptics";
-import { pickAndCompressPhoto } from "@/lib/media/pickMedia";
+import type { PreparedPhoto } from "@/lib/media/compressPhoto";
+import { pickAndCompressPhoto, pickRawPhotoAsset, type RawPickedPhoto } from "@/lib/media/pickMedia";
 import { useR2UploadClient } from "@/lib/media/useR2UploadClient";
 import { symbolProps } from "@/lib/symbols";
 import { useThemeColors } from "@/lib/theme";
@@ -57,6 +65,13 @@ export default function SharedSpaceSettingsScreen() {
   const [presetBio, setPresetBio] = useState(preset?.bio ?? "");
   const [presetColor, setPresetColor] = useState(preset?.favoriteColor ?? "#E86A92");
   const [presetSaved, setPresetSaved] = useState(false);
+  const [presetLocalUri, setPresetLocalUri] = useState<string | undefined>(undefined);
+  const [presetRawPhoto, setPresetRawPhoto] = useState<RawPickedPhoto | null>(null);
+  const [showPresetCrop, setShowPresetCrop] = useState(false);
+  const [uploadingPresetPhoto, setUploadingPresetPhoto] = useState(false);
+  const [presetUploadPct, setPresetUploadPct] = useState(0);
+  const [presetError, setPresetError] = useState<string | null>(null);
+  const [uploadedPresetKey, setUploadedPresetKey] = useState<string | undefined>(undefined);
   const [newTagText, setNewTagText] = useState("");
   const currentTags = live.spaceData?.space?.customTags ?? [
     "Us",
@@ -66,6 +81,48 @@ export default function SharedSpaceSettingsScreen() {
     "Celebrations",
     "Milestone",
   ];
+
+  const activePresetKey = uploadedPresetKey ?? preset?.avatarR2Key;
+  const presetAvatarUrls = useR2Urls(
+    live.spaceId,
+    useMemo(() => [activePresetKey], [activePresetKey]),
+  );
+  const livePresetAvatarUrl = activePresetKey ? presetAvatarUrls[activePresetKey] : undefined;
+
+  useEffect(() => {
+    if (!preset) return;
+    if (preset.displayName) setPresetName(preset.displayName);
+    if (preset.nickname) setPresetNick(preset.nickname);
+    if (preset.bio) setPresetBio(preset.bio);
+    if (preset.favoriteColor) setPresetColor(preset.favoriteColor);
+  }, [preset]);
+
+  const uploadCroppedPresetPhoto = async (prepared: PreparedPhoto) => {
+    if (!live.spaceId) return;
+    setPresetLocalUri(prepared.uri);
+    setPresetError(null);
+    setUploadingPresetPhoto(true);
+    setPresetUploadPct(10);
+    try {
+      const res = await uploadClient.uploadPhoto(prepared, "Saee profile photo", (frac) => {
+        setPresetUploadPct(Math.max(10, Math.min(99, Math.round(frac * 100))));
+      });
+      setPresetUploadPct(100);
+      setUploadedPresetKey(res.r2Key);
+      await presetPartnerMutation({
+        spaceId: live.spaceId,
+        displayName: presetName.trim() || "Saee",
+        avatarR2Key: res.r2Key,
+      });
+      success();
+      setPresetSaved(true);
+      setTimeout(() => setPresetSaved(false), 2400);
+    } catch (err) {
+      setPresetError(err instanceof Error ? err.message : "Could not upload Saee's photo.");
+    } finally {
+      setUploadingPresetPhoto(false);
+    }
+  };
 
   const initialSpaceName = isLive ? live.spaceData?.space?.name ?? "Us" : state.sharedSettings.spaceName;
   const initialStartDate = isLive
@@ -495,6 +552,43 @@ export default function SharedSpaceSettingsScreen() {
                 <Text className="text-[13.5px] leading-5 text-muted-foreground">
                   Pre-fill Saee’s profile photo, name, and favourite colour now so her space feels ready the moment she creates her own private password and enters her invite code.
                 </Text>
+
+                <View className="flex-row items-center gap-3.5 py-1">
+                  <GlassAvatarRing
+                    size={72}
+                    tintColor={presetColor || "#E86A92"}
+                    imageSource={
+                      presetLocalUri
+                        ? { uri: presetLocalUri }
+                        : livePresetAvatarUrl
+                          ? { uri: livePresetAvatarUrl }
+                          : null
+                    }
+                    fallbackInitial={(presetName.trim() || "S").slice(0, 1)}
+                    active
+                  />
+                  <View className="flex-1 gap-1.5">
+                    <Text className="text-[14px] font-semibold text-foreground">
+                      {presetName.trim() || "Saee"}
+                    </Text>
+                    <Text className="text-[12px] text-muted-foreground">
+                      {uploadingPresetPhoto
+                        ? `Compressing & saving (${presetUploadPct}%)...`
+                        : activePresetKey || presetLocalUri
+                          ? "Her profile photo is staged & ready for invite ✓"
+                          : "Choose a portrait photo for her circle avatar"}
+                    </Text>
+                    {uploadingPresetPhoto ? (
+                      <View className="h-1.5 w-full overflow-hidden rounded-full bg-rose/15">
+                        <View
+                          className="h-full rounded-full bg-rose"
+                          style={{ width: `${presetUploadPct}%` }}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+
                 <SoftInput
                   value={presetName}
                   onChangeText={setPresetName}
@@ -511,25 +605,36 @@ export default function SharedSpaceSettingsScreen() {
                   multiline
                   placeholder="A short sweet bio for her profile card"
                 />
+
+                {presetError ? (
+                  <Text className="text-[13px] font-medium text-destructive">{presetError}</Text>
+                ) : null}
+
+                {presetSaved ? (
+                  <GlassSheet variant="accent" className="flex-row items-center justify-center gap-2 py-2">
+                    <SymbolView {...symbolProps("checkmark.circle.fill")} size={16} tintColor={colors.rose} />
+                    <Text className="text-[13px] font-semibold text-foreground">
+                      Saved for {presetName.trim() || "Saee"} ✓
+                    </Text>
+                  </GlassSheet>
+                ) : null}
+
                 <View className="flex-row flex-wrap gap-2">
                   <QuietAction
-                    label="Set her photo"
+                    label={uploadingPresetPhoto ? `Saving ${presetUploadPct}%` : "Set her photo"}
                     icon="camera"
                     onPress={async () => {
-                      if (!live.spaceId) return;
+                      if (!live.spaceId || uploadingPresetPhoto) return;
+                      setPresetError(null);
                       try {
-                        const prepared = await pickAndCompressPhoto(false);
-                        if (!prepared) return;
-                        const res = await uploadClient.uploadPhoto(prepared, "Partner profile photo");
-                        await presetPartnerMutation({
-                          spaceId: live.spaceId,
-                          avatarR2Key: res.r2Key,
-                        });
-                        success();
-                        setPresetSaved(true);
-                        setTimeout(() => setPresetSaved(false), 2000);
+                        const raw = await pickRawPhotoAsset(true);
+                        if (!raw) return;
+                        setPresetRawPhoto(raw);
+                        setShowPresetCrop(true);
                       } catch (err) {
-                        setErrorMsg(err instanceof Error ? err.message : "Could not upload photo.");
+                        setPresetError(
+                          err instanceof Error ? err.message : "Could not open photo picker.",
+                        );
                       }
                     }}
                   />
@@ -538,6 +643,7 @@ export default function SharedSpaceSettingsScreen() {
                     icon="checkmark.circle"
                     onPress={() => {
                       if (!live.spaceId) return;
+                      setPresetError(null);
                       void presetPartnerMutation({
                         spaceId: live.spaceId,
                         displayName: presetName.trim() || "Saee",
@@ -551,7 +657,7 @@ export default function SharedSpaceSettingsScreen() {
                           setTimeout(() => setPresetSaved(false), 2000);
                         })
                         .catch((err) =>
-                          setErrorMsg(err instanceof Error ? err.message : "Could not save preset."),
+                          setPresetError(err instanceof Error ? err.message : "Could not save preset."),
                         );
                     }}
                   />
@@ -639,6 +745,18 @@ export default function SharedSpaceSettingsScreen() {
           onPress={() => router.push("/search")}
         />
       </UsCard>
+
+      <CircleAvatarCropModal
+        visible={showPresetCrop}
+        rawPhoto={presetRawPhoto}
+        keepOriginalQuality={Boolean(live.spaceData?.preferences?.keepOriginalQuality)}
+        tintColor={presetColor || "#E86A92"}
+        onCancel={() => setShowPresetCrop(false)}
+        onConfirm={(prepared) => {
+          setShowPresetCrop(false);
+          void uploadCroppedPresetPhoto(prepared);
+        }}
+      />
     </PaperPage>
   );
 }
