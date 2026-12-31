@@ -1,6 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { getWarmItemSync } from "@/lib/warmStorage";
+
 import {
   SAMPLE_BUCKET_LIST,
   SAMPLE_CALL_HISTORY,
@@ -375,7 +377,10 @@ const initialState: DemoState = {
     importantDateLabel: "12 Aug 2026 · Anniversary",
     insideJokePrompt: "Who always takes the longer route home just to finish a song?",
   },
-  themePreference: "light",
+  themePreference: (() => {
+    const saved = getWarmItemSync("us.themePref.v1");
+    return saved === "light" || saved === "dark" || saved === "auto" ? saved : "auto";
+  })(),
   profiles: {
     manthan: {
       displayName: "Manthan",

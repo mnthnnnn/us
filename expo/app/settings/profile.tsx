@@ -33,6 +33,7 @@ import { useR2UploadClient } from "@/lib/media/useR2UploadClient";
 import { useReduceMotion } from "@/lib/motion";
 import { symbolProps } from "@/lib/symbols";
 import { useAppColorScheme, useThemeColors } from "@/lib/theme";
+import { setWarmItem } from "@/lib/warmStorage";
 import { useLiveUs } from "@/lib/useLiveUs";
 import { useR2Urls } from "@/lib/useR2Urls";
 
@@ -243,6 +244,7 @@ export default function ProfileSettingsScreen() {
 
   const handleThemeSelect = (mode: "light" | "dark" | "auto") => {
     tick();
+    setWarmItem("us.themePref.v1", mode);
     colorScheme.set(mode === "auto" ? "system" : mode);
     setThemePreference(mode);
     if (isLive && live.spaceId) {

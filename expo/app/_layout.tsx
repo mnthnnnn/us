@@ -38,6 +38,9 @@ import { DemoProvider, useDemo } from "../lib/demo-store";
 import { useLiveUs } from "../lib/useLiveUs";
 import { ReduceMotionSync, useEntranceReady } from "../lib/motion";
 import { navigationThemes, useAppColorScheme } from "../lib/theme";
+import { getWarmItemSync, hydrateWarmStorage, setWarmItem } from "../lib/warmStorage";
+
+const THEME_PREF_KEY = "us.themePref.v1";
 
 // Only Quick view has a document; the phone's type check has no DOM types.
 declare const document: {
@@ -81,7 +84,23 @@ function ThemePreferenceSync() {
     : state.themePreference;
 
   useEffect(() => {
-    if (!pref) return;
+    hydrateWarmStorage([THEME_PREF_KEY], () => {
+      const cached = getWarmItemSync(THEME_PREF_KEY);
+      if (cached === "light" || cached === "dark" || cached === "auto") {
+        colorScheme.set(cached === "auto" ? "system" : cached);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!pref) {
+      const cached = getWarmItemSync(THEME_PREF_KEY);
+      if (cached === "light" || cached === "dark" || cached === "auto") {
+        colorScheme.set(cached === "auto" ? "system" : cached);
+      }
+      return;
+    }
+    setWarmItem(THEME_PREF_KEY, pref);
     colorScheme.set(pref === "auto" ? "system" : pref);
   }, [pref]);
 
@@ -101,6 +120,11 @@ export default function RootLayout() {
   useLayoutEffect(() => {
     // Native applies app.json's userInterfaceStyle itself; on web nothing reads it, so seed NativeWind's store.
     if (Platform.OS !== "web") return;
+    const cached = getWarmItemSync(THEME_PREF_KEY);
+    if (cached === "light" || cached === "dark" || cached === "auto") {
+      colorScheme.set(cached === "auto" ? "system" : cached);
+      return;
+    }
     colorScheme.set(userInterfaceStyle === "automatic" ? "system" : userInterfaceStyle);
   }, []);
 

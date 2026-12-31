@@ -220,7 +220,7 @@ export const getSignedReadUrl = action({
       method: "GET",
       bucket: cfg.mediaBucket,
       objectKey: args.objectKey,
-      expiresInSec: 300,
+      expiresInSec: 900,
       config: cfg,
     });
   },
@@ -248,7 +248,7 @@ export const getSignedReadUrls = action({
           method: "GET",
           bucket: cfg.mediaBucket,
           objectKey: key,
-          expiresInSec: 300,
+          expiresInSec: 900,
           config: cfg,
         });
         return [key, signed] as const;

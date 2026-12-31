@@ -1,12 +1,11 @@
 import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "expo-router";
-import { useEffect, useMemo } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useEffect } from "react";
+import { Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 
-import { GlassAvatarRing, GlassPill } from "@/components/ui/LiquidGlass";
+import { GlassAvatarRing, GlassPill, SpringPressable } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
-import { usePreviewPhotoUri } from "@/features/local-preview-media";
 import {
   DaysCounterCard,
   ListRow,
@@ -19,8 +18,9 @@ import {
 import { useDemo } from "@/lib/demo-store";
 import { tick } from "@/lib/haptics";
 import { useEntrance } from "@/lib/motion";
+import { useAppColorScheme } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
-import { useR2Urls } from "@/lib/useR2Urls";
+import { useSpaceAvatars } from "@/lib/useSpaceAvatars";
 
 export function UsScreen() {
   const router = useRouter();
@@ -36,12 +36,12 @@ export function UsScreen() {
   }, [isLive, live.homeSummary?.tabBadges?.us, live.spaceId, markTabViewed]);
   const { state, setViewer } = useDemo();
 
+  const dark = useAppColorScheme() === "dark";
   const isSaee = !isLive && state.viewer === "saee";
-  const manthanAvatar = usePreviewPhotoUri("manthan");
-  const saeeAvatar = usePreviewPhotoUri("saee");
   const selfProfileLocal = state.profiles[state.viewer];
   const partnerRole = isSaee ? "manthan" : "saee";
   const partnerProfileLocal = state.profiles[partnerRole];
+  const { selfAvatarSrc, partnerAvatarSrc } = useSpaceAvatars();
 
   const livePartnerRecord = live.spaceData?.partner ?? live.spaceData?.partnerPreset;
   const selfName = isLive ? live.selfName : selfProfileLocal.displayName;
@@ -54,15 +54,6 @@ export function UsScreen() {
   const partnerStatus = isLive
     ? (live.spaceData?.partner?.moodText ?? livePartnerRecord?.bio) || "Tap to view card"
     : partnerProfileLocal.moodText || partnerProfileLocal.bio;
-
-  const resolvedSelfKey = live.spaceData?.profile?.avatarR2Key ?? live.warmSelfAvatarKey;
-  const resolvedPartnerKey = livePartnerRecord?.avatarR2Key ?? live.warmPartnerAvatarKey;
-  const avatarUrls = useR2Urls(
-    live.spaceId,
-    useMemo(() => [resolvedSelfKey, resolvedPartnerKey], [resolvedPartnerKey, resolvedSelfKey]),
-  );
-  const selfAvatarUrl = resolvedSelfKey ? avatarUrls[resolvedSelfKey] : undefined;
-  const partnerAvatarUrl = resolvedPartnerKey ? avatarUrls[resolvedPartnerKey] : undefined;
 
   const headerNames = isLive
     ? `${selfName} & ${partnerName}`.toUpperCase()
@@ -104,19 +95,7 @@ export function UsScreen() {
             <GlassAvatarRing
               size={44}
               tintColor={partnerColor}
-              imageSource={
-                partnerAvatarUrl
-                  ? { uri: partnerAvatarUrl }
-                  : partnerProfileLocal.localAvatarUri
-                    ? { uri: partnerProfileLocal.localAvatarUri }
-                    : isSaee
-                      ? manthanAvatar.uri
-                        ? { uri: manthanAvatar.uri }
-                        : null
-                      : saeeAvatar.uri
-                        ? { uri: saeeAvatar.uri }
-                        : null
-              }
+              imageSource={partnerAvatarSrc}
               fallbackInitial={partnerName.slice(0, 1)}
               active
             />
@@ -124,19 +103,7 @@ export function UsScreen() {
               <GlassAvatarRing
                 size={44}
                 tintColor={selfColor}
-                imageSource={
-                  selfAvatarUrl
-                    ? { uri: selfAvatarUrl }
-                    : selfProfileLocal.localAvatarUri
-                      ? { uri: selfProfileLocal.localAvatarUri }
-                      : isSaee
-                        ? saeeAvatar.uri
-                          ? { uri: saeeAvatar.uri }
-                          : null
-                        : manthanAvatar.uri
-                          ? { uri: manthanAvatar.uri }
-                          : null
-                }
+                imageSource={selfAvatarSrc}
                 fallbackInitial={selfName.slice(0, 1)}
                 active
               />
@@ -175,32 +142,17 @@ export function UsScreen() {
       <Animated.View entering={enter(1)} style={{ marginBottom: 24 }}>
         <SectionHeading title="The two of us" />
         <View className="flex-row gap-3.5">
-          <Pressable
-            accessibilityRole="button"
+          <SpringPressable
             accessibilityLabel={`Edit ${selfName}'s profile`}
-            onPress={() => {
-              tick();
-              router.push("/settings/profile");
-            }}
-            className="flex-1"
+            onPress={() => router.push("/settings/profile")}
+            pressScale={0.96}
+            containerStyle={{ flex: 1 }}
           >
             <UsCard className="items-center gap-2.5 p-4" style={{ borderRadius: 28 }}>
               <GlassAvatarRing
                 size={68}
                 tintColor={selfColor}
-                imageSource={
-                  selfAvatarUrl
-                    ? { uri: selfAvatarUrl }
-                    : selfProfileLocal.localAvatarUri
-                      ? { uri: selfProfileLocal.localAvatarUri }
-                      : isSaee
-                        ? saeeAvatar.uri
-                          ? { uri: saeeAvatar.uri }
-                          : null
-                        : manthanAvatar.uri
-                          ? { uri: manthanAvatar.uri }
-                          : null
-                }
+                imageSource={selfAvatarSrc}
                 fallbackInitial={selfName.slice(0, 1)}
                 active
               />
@@ -212,38 +164,28 @@ export function UsScreen() {
                   {selfStatus}
                 </Text>
               </View>
-              <View className="rounded-full bg-white/75 px-3 py-1">
+              <View
+                className="rounded-full px-3 py-1"
+                style={{
+                  backgroundColor: dark ? "rgba(232, 117, 154, 0.22)" : "rgba(255, 255, 255, 0.84)",
+                }}
+              >
                 <Text className="text-[11px] font-semibold text-rose">Edit profile ›</Text>
               </View>
             </UsCard>
-          </Pressable>
+          </SpringPressable>
 
-          <Pressable
-            accessibilityRole="button"
+          <SpringPressable
             accessibilityLabel={`View ${partnerName}'s profile`}
-            onPress={() => {
-              tick();
-              router.push("/us/partner");
-            }}
-            className="flex-1"
+            onPress={() => router.push("/us/partner")}
+            pressScale={0.96}
+            containerStyle={{ flex: 1 }}
           >
             <UsCard className="items-center gap-2.5 p-4" style={{ borderRadius: 28 }}>
               <GlassAvatarRing
                 size={68}
                 tintColor={partnerColor}
-                imageSource={
-                  partnerAvatarUrl
-                    ? { uri: partnerAvatarUrl }
-                    : partnerProfileLocal.localAvatarUri
-                      ? { uri: partnerProfileLocal.localAvatarUri }
-                      : isSaee
-                        ? manthanAvatar.uri
-                          ? { uri: manthanAvatar.uri }
-                          : null
-                        : saeeAvatar.uri
-                          ? { uri: saeeAvatar.uri }
-                          : null
-                }
+                imageSource={partnerAvatarSrc}
                 fallbackInitial={partnerName.slice(0, 1)}
                 active
               />
@@ -255,11 +197,16 @@ export function UsScreen() {
                   {partnerStatus}
                 </Text>
               </View>
-              <View className="rounded-full bg-white/75 px-3 py-1">
+              <View
+                className="rounded-full px-3 py-1"
+                style={{
+                  backgroundColor: dark ? "rgba(255, 255, 255, 0.10)" : "rgba(255, 255, 255, 0.84)",
+                }}
+              >
                 <Text className="text-[11px] font-semibold text-muted-foreground">View card ›</Text>
               </View>
             </UsCard>
-          </Pressable>
+          </SpringPressable>
         </View>
       </Animated.View>
 

@@ -490,30 +490,30 @@ export function GlassSheet({
   const surfaceBg =
     variant === "elevated"
       ? dark
-        ? "rgba(52, 23, 66, 0.90)"
-        : "rgba(255, 255, 255, 0.88)"
+        ? "rgba(48, 25, 64, 0.90)"
+        : "rgba(255, 255, 255, 0.90)"
       : variant === "subtle"
         ? dark
-          ? "rgba(255, 255, 255, 0.09)"
-          : "rgba(255, 255, 255, 0.72)"
+          ? "rgba(255, 255, 255, 0.08)"
+          : "rgba(255, 255, 255, 0.74)"
         : variant === "accent"
           ? dark
-            ? "rgba(58, 22, 68, 0.90)"
-            : "rgba(255, 255, 255, 0.86)"
+            ? "rgba(54, 24, 65, 0.88)"
+            : "rgba(255, 255, 255, 0.88)"
           : dark
-            ? "rgba(44, 19, 56, 0.90)"
+            ? "rgba(42, 22, 56, 0.86)"
             : "rgba(255, 255, 255, 0.88)";
 
   const borderColor =
     variant === "accent"
       ? dark
-        ? "rgba(232, 106, 146, 0.36)"
-        : "rgba(255, 255, 255, 0.86)"
+        ? "rgba(232, 117, 154, 0.34)"
+        : "rgba(255, 255, 255, 0.88)"
       : dark
-        ? "rgba(255, 255, 255, 0.16)"
-        : "rgba(255, 255, 255, 0.78)";
+        ? "rgba(255, 224, 236, 0.14)"
+        : "rgba(255, 255, 255, 0.80)";
 
-  const topHighlight = dark ? "rgba(255, 224, 236, 0.38)" : "#FFFFFF";
+  const topHighlight = dark ? "rgba(255, 224, 236, 0.28)" : "#FFFFFF";
 
   return (
     <View
@@ -529,14 +529,14 @@ export function GlassSheet({
           borderTopColor: topHighlight,
           padding: 20,
           shadowColor: dark ? "#07020A" : "#B46E82",
-          shadowOpacity: dark ? 0.44 : 0.15,
-          shadowRadius: 26,
+          shadowOpacity: dark ? 0.40 : 0.14,
+          shadowRadius: 24,
           shadowOffset: { width: 0, height: 10 },
           elevation: 5,
           ...(Platform.OS === "web"
             ? ({
                 boxShadow: dark
-                  ? "0 16px 38px rgba(9, 3, 14, 0.52), 0 4px 12px rgba(0, 0, 0, 0.25), inset 0 1.5px 0 rgba(255, 224, 236, 0.26), inset 0 -1px 0 rgba(232, 106, 146, 0.12)"
+                  ? "0 14px 34px rgba(10, 4, 16, 0.46), 0 3px 10px rgba(0, 0, 0, 0.22), inset 0 1.5px 0 rgba(255, 224, 236, 0.20), inset 0 -1px 0 rgba(232, 117, 154, 0.10)"
                   : "0 14px 32px rgba(176, 98, 124, 0.14), 0 3px 8px rgba(61, 30, 58, 0.04), inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(232, 106, 146, 0.08)",
               } as object)
             : null),
@@ -544,13 +544,6 @@ export function GlassSheet({
         style,
       ]}
     >
-      {Platform.OS !== "web" && (hero || variant === "elevated") ? (
-        <BlurView
-          intensity={intensity}
-          tint={dark ? "dark" : "light"}
-          style={StyleSheet.absoluteFill}
-        />
-      ) : null}
       <LinearGradient
         pointerEvents="none"
         colors={
@@ -568,6 +561,71 @@ export function GlassSheet({
       />
       {children}
     </View>
+  );
+}
+
+/**
+ * Instagram-snappy tactile wrapper: UI-thread spring scale + opacity response + optional haptic tick.
+ */
+export function SpringPressable({
+  children,
+  onPress,
+  onPressIn,
+  onPressOut,
+  pressScale = 0.955,
+  haptic = true,
+  disabled,
+  className,
+  containerStyle,
+  style,
+  ...rest
+}: PressableProps & {
+  children: ReactNode;
+  pressScale?: number;
+  haptic?: boolean;
+  className?: string;
+  containerStyle?: StyleProp<ViewStyle>;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const reduce = useReduceMotion();
+  const press = useSharedValue(0);
+
+  const animStyle = useAnimatedStyle(() => {
+    if (reduce) return {};
+    return {
+      transform: [{ scale: 1 - press.value * (1 - pressScale) }],
+      opacity: 1 - press.value * 0.07,
+    };
+  });
+
+  return (
+    <Animated.View style={[containerStyle, animStyle]}>
+      <Pressable
+        accessibilityRole="button"
+        disabled={disabled}
+        onPressIn={(e) => {
+          if (!reduce && !disabled) {
+            press.value = withSpring(1, { dampingRatio: 0.78, duration: 110 });
+          }
+          onPressIn?.(e);
+        }}
+        onPressOut={(e) => {
+          if (!reduce) {
+            press.value = withSpring(0, { dampingRatio: 0.76, duration: 220 });
+          }
+          onPressOut?.(e);
+        }}
+        onPress={(e) => {
+          if (haptic && !disabled) tick();
+          onPress?.(e);
+        }}
+        className={className}
+        style={style}
+        {...rest}
+      >
+        {children}
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -629,29 +687,27 @@ export function GlassPill({
                 : "rgba(232, 106, 146, 0.16)"
               : active
                 ? dark
-                  ? "rgba(242, 169, 59, 0.22)"
-                  : "rgba(255, 217, 226, 0.65)"
+                  ? "rgba(242, 174, 75, 0.20)"
+                  : "rgba(255, 217, 226, 0.68)"
                 : dark
-                  ? "rgba(255, 255, 255, 0.085)"
-                  : "rgba(255, 255, 255, 0.68)",
+                  ? "rgba(255, 255, 255, 0.09)"
+                  : "rgba(255, 255, 255, 0.78)",
             borderWidth: 1,
             borderColor: accent
               ? dark
-                ? "rgba(232, 106, 146, 0.45)"
+                ? "rgba(232, 117, 154, 0.44)"
                 : "rgba(232, 106, 146, 0.34)"
               : active
                 ? dark
-                  ? "rgba(242, 169, 59, 0.36)"
+                  ? "rgba(242, 174, 75, 0.36)"
                   : "rgba(232, 106, 146, 0.28)"
                 : dark
-                  ? "rgba(255, 255, 255, 0.14)"
+                  ? "rgba(255, 224, 236, 0.14)"
                   : "rgba(255, 255, 255, 0.92)",
             ...(Platform.OS === "web"
               ? ({
-                  backdropFilter: "blur(16px) saturate(155%)",
-                  WebkitBackdropFilter: "blur(16px) saturate(155%)",
                   boxShadow: dark
-                    ? "0 4px 12px rgba(9, 3, 14, 0.32)"
+                    ? "0 4px 12px rgba(9, 3, 14, 0.28)"
                     : "0 4px 14px rgba(61, 30, 58, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.92)",
                 } as object)
               : null),
@@ -887,6 +943,7 @@ export function GlassAvatarRing({
               <Image
                 source={resolvedSource}
                 contentFit="cover"
+                priority="high"
                 cachePolicy="memory-disk"
                 transition={0}
                 style={{ width: "100%", height: "100%" }}

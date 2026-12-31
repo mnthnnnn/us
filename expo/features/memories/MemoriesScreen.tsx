@@ -15,6 +15,7 @@ import {
   GlassPill,
   GlassSheet,
   HeartBurstOverlay,
+  SpringPressable,
 } from "@/components/ui/LiquidGlass";
 import { NotificationPopover } from "@/components/ui/NotificationPopover";
 import { api } from "@/convex/_generated/api";
@@ -118,6 +119,8 @@ export function MemoriesScreen() {
   const deleteMemoryLive = useMutation(api.memories.deleteMemory);
   const markTabViewed = useMutation(api.us.markTabViewed);
   const expandCtl = useExpandControl();
+  const [burstMemId, setBurstMemId] = useState<string | null>(null);
+  const [burstTick, setBurstTick] = useState(0);
   const [confirmDeleteMemId, setConfirmDeleteMemId] = useState<string | null>(null);
   const [deletingMem, setDeletingMem] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -282,11 +285,13 @@ export function MemoriesScreen() {
       {/* Clean 2-Option Switcher: Memories (grid/moments) · Reels (photos + videos) */}
       <Animated.View entering={enter(0)} style={{ marginBottom: 18 }}>
         <GlassSheet className="flex-row items-center gap-1.5 p-1.5" style={{ borderRadius: 999 }}>
-          <Pressable
+          <SpringPressable
             accessibilityRole="tab"
             accessibilityState={{ selected: true }}
-            onPress={() => tick()}
-            className="flex-1 min-h-[40px] items-center justify-center overflow-hidden rounded-full"
+            onPress={() => {}}
+            pressScale={0.96}
+            containerStyle={{ flex: 1 }}
+            className="min-h-[40px] items-center justify-center overflow-hidden rounded-full"
           >
             <LinearGradient
               colors={[...gradients.rosePeach]}
@@ -295,17 +300,16 @@ export function MemoriesScreen() {
               style={StyleSheet.absoluteFill}
             />
             <Text className="text-[13px] font-semibold text-[#FFF8F0]">Memories</Text>
-          </Pressable>
-          <Pressable
+          </SpringPressable>
+          <SpringPressable
             accessibilityRole="tab"
-            onPress={() => {
-              tick();
-              router.push("/memories/clips");
-            }}
-            className="flex-1 min-h-[40px] items-center justify-center rounded-full"
+            onPress={() => router.push("/memories/clips")}
+            pressScale={0.96}
+            containerStyle={{ flex: 1 }}
+            className="min-h-[40px] items-center justify-center rounded-full"
           >
             <Text className="text-[13px] font-semibold text-foreground">Reels</Text>
-          </Pressable>
+          </SpringPressable>
         </GlassSheet>
       </Animated.View>
 
@@ -432,51 +436,98 @@ export function MemoriesScreen() {
                               </Pressable>
                             ) : null}
                             {item.authorId === live.userId ? (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Delete memory"
-                                onPress={(e) => {
-                                  e.stopPropagation?.();
-                                  impact();
-                                  if (confirmDeleteMemId === item._id && !deletingMem) {
+                              <View className="absolute right-3.5 top-3.5 flex-row items-center gap-2">
+                                <SpringPressable
+                                  accessibilityLabel={item.isFavourite ? "Unfavourite" : "Favourite"}
+                                  pressScale={0.84}
+                                  haptic={false}
+                                  onPress={(e) => {
+                                    e.stopPropagation?.();
+                                    heartBurstHaptic();
+                                    playSoundCue("petal");
+                                    setBurstMemId(item._id);
+                                    setBurstTick((n) => n + 1);
                                     if (!live.spaceId) return;
-                                    setDeletingMem(true);
-                                    void deleteMemoryLive({
+                                    void toggleFavLive({
                                       spaceId: live.spaceId,
                                       memoryId: item._id,
-                                    })
-                                      .then(() => {
-                                        success();
-                                        setConfirmDeleteMemId(null);
+                                    }).catch(() => {});
+                                  }}
+                                  className="h-8 w-8 items-center justify-center rounded-full bg-black/55"
+                                >
+                                  <SymbolView
+                                    {...symbolProps(item.isFavourite ? "heart.fill" : "heart")}
+                                    size={14}
+                                    tintColor={item.isFavourite ? colors.roseGlow : "#FFF8F0"}
+                                  />
+                                </SpringPressable>
+                                <SpringPressable
+                                  accessibilityLabel="Delete memory"
+                                  pressScale={0.88}
+                                  haptic={false}
+                                  onPress={(e) => {
+                                    e.stopPropagation?.();
+                                    impact();
+                                    if (confirmDeleteMemId === item._id && !deletingMem) {
+                                      if (!live.spaceId) return;
+                                      setDeletingMem(true);
+                                      void deleteMemoryLive({
+                                        spaceId: live.spaceId,
+                                        memoryId: item._id,
                                       })
-                                      .catch(() => {})
-                                      .finally(() => setDeletingMem(false));
-                                  } else {
-                                    setConfirmDeleteMemId(item._id);
-                                  }
+                                        .then(() => {
+                                          success();
+                                          setConfirmDeleteMemId(null);
+                                        })
+                                        .catch(() => {})
+                                        .finally(() => setDeletingMem(false));
+                                    } else {
+                                      setConfirmDeleteMemId(item._id);
+                                    }
+                                  }}
+                                  className="flex-row items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5"
+                                >
+                                  <SymbolView
+                                    {...symbolProps("trash")}
+                                    size={13}
+                                    tintColor="#FFB4BE"
+                                  />
+                                  {confirmDeleteMemId === item._id ? (
+                                    <Text className="text-[11px] font-semibold text-[#FFB4BE]">
+                                      {deletingMem ? "..." : "Confirm"}
+                                    </Text>
+                                  ) : null}
+                                </SpringPressable>
+                              </View>
+                            ) : (
+                              <SpringPressable
+                                accessibilityLabel={item.isFavourite ? "Unfavourite" : "Favourite"}
+                                pressScale={0.84}
+                                haptic={false}
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  heartBurstHaptic();
+                                  playSoundCue("petal");
+                                  setBurstMemId(item._id);
+                                  setBurstTick((n) => n + 1);
+                                  if (!live.spaceId) return;
+                                  void toggleFavLive({
+                                    spaceId: live.spaceId,
+                                    memoryId: item._id,
+                                  }).catch(() => {});
                                 }}
-                                className="absolute right-3.5 top-3.5 flex-row items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5"
+                                className="absolute right-3.5 top-3.5 h-8 w-8 items-center justify-center rounded-full bg-black/50"
                               >
                                 <SymbolView
-                                  {...symbolProps("trash")}
-                                  size={13}
-                                  tintColor="#FFB4BE"
-                                />
-                                {confirmDeleteMemId === item._id ? (
-                                  <Text className="text-[11px] font-semibold text-[#FFB4BE]">
-                                    {deletingMem ? "..." : "Confirm"}
-                                  </Text>
-                                ) : null}
-                              </Pressable>
-                            ) : item.isFavourite ? (
-                              <View className="absolute right-3.5 top-3.5 h-8 w-8 items-center justify-center rounded-full bg-black/45">
-                                <SymbolView
-                                  {...symbolProps("heart.fill")}
+                                  {...symbolProps(item.isFavourite ? "heart.fill" : "heart")}
                                   size={15}
-                                  tintColor={colors.roseGlow}
+                                  tintColor={item.isFavourite ? colors.roseGlow : "#FFF8F0"}
                                 />
-                              </View>
-                            ) : null}
+                              </SpringPressable>
+                            )}
+                            <HeartBurstOverlay
+                              triggerKey={burstMemId === item._id ? burstTick : 0}
+                            />
                             <View className="mt-auto p-4">
                               <Text className="text-[11.5px] font-medium text-marigold" style={tabularNums}>
                                 {dateLabel}
@@ -818,18 +869,15 @@ export function MemoriesScreen() {
               <View className="flex-row flex-wrap">
                 {sampleFiltered.map((item, idx) => (
                   <View key={item.id} style={{ width: "33.333%", padding: 3.5 }}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => {
-                        tick();
-                        setLightboxIdx(idx);
-                      }}
-                      className="overflow-hidden active:scale-[0.97]"
+                    <SpringPressable
+                      onPress={() => setLightboxIdx(idx)}
+                      pressScale={0.94}
+                      className="overflow-hidden"
                       style={{
                         aspectRatio: 0.88,
                         borderRadius: 14,
                         borderWidth: 1,
-                        borderColor: dark ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.85)",
+                        borderColor: dark ? "rgba(255,224,236,0.16)" : "rgba(255,255,255,0.85)",
                       }}
                     >
                       <DuskPhotoFrame
@@ -844,7 +892,7 @@ export function MemoriesScreen() {
                           <SymbolView {...symbolProps("heart.fill")} size={11} tintColor={colors.roseGlow} />
                         </View>
                       ) : null}
-                    </Pressable>
+                    </SpringPressable>
                   </View>
                 ))}
               </View>

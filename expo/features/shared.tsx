@@ -32,6 +32,7 @@ import {
   DuskPhotoFrame,
   GlassPill,
   GlassSheet,
+  SpringPressable,
   type DuskTone,
 } from "@/components/ui/LiquidGlass";
 import { type PresenceOption, type WarmReaction } from "@/features/sample-data";
@@ -254,37 +255,10 @@ export function UsCard({
   hero?: boolean;
   variant?: "default" | "elevated" | "subtle" | "accent";
 }) {
-  const reduce = useReduceMotion();
-  const hover = useSharedValue(0);
-
-  const depthStyle = useAnimatedStyle(() => {
-    if (reduce) return {};
-    return {
-      transform: [
-        { perspective: 920 },
-        { scale: 1 - hover.value * 0.018 },
-        { rotateX: `${hover.value * 2.4}deg` },
-      ],
-    };
-  });
-
   return (
-    <Animated.View
-      style={depthStyle}
-      onTouchStart={() => {
-        if (!reduce) hover.value = withSpring(1, { dampingRatio: 0.86, duration: 140 });
-      }}
-      onTouchEnd={() => {
-        if (!reduce) hover.value = withSpring(0, { dampingRatio: 0.84, duration: 240 });
-      }}
-      onTouchCancel={() => {
-        if (!reduce) hover.value = withSpring(0, { dampingRatio: 0.84, duration: 240 });
-      }}
-    >
-      <GlassSheet hero={hero} variant={variant} className={className} {...rest}>
-        {children}
-      </GlassSheet>
-    </Animated.View>
+    <GlassSheet hero={hero} variant={variant} className={className} {...rest}>
+      {children}
+    </GlassSheet>
   );
 }
 
@@ -305,16 +279,14 @@ export const SoftInput = forwardRef<
       )}
       style={[
         {
-          backgroundColor: dark ? "rgba(255, 255, 255, 0.08)" : "rgba(255, 255, 255, 0.80)",
+          backgroundColor: dark ? "rgba(255, 255, 255, 0.08)" : "rgba(255, 255, 255, 0.86)",
           borderWidth: 1,
-          borderColor: dark ? "rgba(255, 255, 255, 0.14)" : "rgba(255, 255, 255, 0.96)",
+          borderColor: dark ? "rgba(255, 224, 236, 0.14)" : "rgba(255, 255, 255, 0.96)",
           ...(Platform.OS === "web"
             ? ({
-                backdropFilter: "blur(14px)",
-                WebkitBackdropFilter: "blur(14px)",
                 outlineStyle: "none",
                 boxShadow: dark
-                  ? "inset 0 1px 4px rgba(0, 0, 0, 0.35)"
+                  ? "inset 0 1px 4px rgba(0, 0, 0, 0.30)"
                   : "0 4px 12px rgba(61, 30, 58, 0.05), inset 0 1px 0 #FFFFFF",
               } as object)
             : null),
@@ -609,71 +581,80 @@ export function DaysCounterCard({
   const nowMs = useCalendarNow(timezone);
   const info = computeDaysCounter(startDateIso, timezone, nowMs);
 
-  return (
-    <Pressable
-      accessibilityRole={onPress ? "button" : undefined}
-      onPress={onPress}
-      disabled={!onPress}
+  const cardContent = (
+    <UsCard
+      hero
+      variant="accent"
+      className={compact ? "px-5 py-4" : "px-5 py-5"}
+      style={{
+        shadowColor: "#E86A92",
+        shadowOpacity: dark ? 0.22 : 0.16,
+        shadowRadius: 24,
+      }}
     >
-      <UsCard
-        hero
-        variant="accent"
-        className={compact ? "px-5 py-4" : "px-5 py-5"}
-        style={{
-          shadowColor: "#E86A92",
-          shadowOpacity: dark ? 0.22 : 0.16,
-          shadowRadius: 24,
-        }}
-      >
-        <View className="flex-row items-center justify-between gap-3">
-          <View className="flex-1 gap-1">
-            <View className="flex-row items-center gap-2">
-              <View className="h-2 w-2 rounded-full bg-rose" />
-              <Text className="text-[11px] font-semibold tracking-[1.4px] text-rose">
-                {info.milestoneLabel ? info.milestoneLabel.toUpperCase() : "OUR STORY"}
-              </Text>
-            </View>
-            <Text
-              className="font-display text-[28px] leading-[34px] tracking-[-0.5px] text-foreground"
-              style={tabularNums}
-            >
-              {info.headline}
-            </Text>
-            <Text className="text-[13px] font-medium text-muted-foreground">
-              {info.caption}
+      <View className="flex-row items-center justify-between gap-3">
+        <View className="flex-1 gap-1">
+          <View className="flex-row items-center gap-2">
+            <View className="h-2 w-2 rounded-full bg-rose" />
+            <Text className="text-[11px] font-semibold tracking-[1.4px] text-rose">
+              {info.milestoneLabel ? info.milestoneLabel.toUpperCase() : "OUR STORY"}
             </Text>
           </View>
-          <View
-            className="h-14 w-16 items-center justify-center rounded-full"
+          <Text
+            className="font-display text-[28px] leading-[34px] tracking-[-0.5px] text-foreground"
+            style={tabularNums}
+          >
+            {info.headline}
+          </Text>
+          <Text className="text-[13px] font-medium text-muted-foreground">
+            {info.caption}
+          </Text>
+        </View>
+        <View
+          className="h-14 w-16 items-center justify-center rounded-full"
+          style={{
+            backgroundColor: dark ? "rgba(232,117,154,0.18)" : "rgba(255,255,255,0.72)",
+            borderWidth: 1,
+            borderColor: dark ? "rgba(255,224,236,0.16)" : "rgba(255,255,255,0.96)",
+          }}
+        >
+          <PairMark size={44} />
+        </View>
+      </View>
+      {info.milestoneLabel && onPressLetter ? (
+        <View
+          className="mt-3 flex-row items-center justify-between pt-3"
+          style={{
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: dark ? "rgba(255,224,236,0.16)" : "rgba(255,255,255,0.5)",
+          }}
+        >
+          <Text className="text-[12.5px] font-medium text-muted-foreground">
+            Want to keep a note for this milestone?
+          </Text>
+          <SpringPressable
+            onPress={(e) => {
+              e.stopPropagation();
+              onPressLetter();
+            }}
+            className="rounded-full px-3 py-1"
             style={{
-              backgroundColor: dark ? "rgba(232,106,146,0.18)" : "rgba(255,255,255,0.72)",
-              borderWidth: 1,
-              borderColor: dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.96)",
+              backgroundColor: dark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.84)",
             }}
           >
-            <PairMark size={44} />
-          </View>
+            <Text className="text-[12px] font-semibold text-rose">Write a letter ›</Text>
+          </SpringPressable>
         </View>
-        {info.milestoneLabel && onPressLetter ? (
-          <View className="mt-3 flex-row items-center justify-between border-t border-white/40 pt-3">
-            <Text className="text-[12.5px] font-medium text-muted-foreground">
-              Want to keep a note for this milestone?
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={(e) => {
-                e.stopPropagation();
-                tick();
-                onPressLetter();
-              }}
-              className="rounded-full bg-white/80 px-3 py-1"
-            >
-              <Text className="text-[12px] font-semibold text-rose">Write a letter ›</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </UsCard>
-    </Pressable>
+      ) : null}
+    </UsCard>
+  );
+
+  if (!onPress) return cardContent;
+
+  return (
+    <SpringPressable accessibilityRole="button" onPress={onPress} pressScale={0.975}>
+      {cardContent}
+    </SpringPressable>
   );
 }
 
@@ -932,6 +913,18 @@ export function PaperPage({
       className="w-full max-w-[520px] self-center px-5"
       style={{ paddingTop: top, paddingBottom: bottom + extraBottom }}
     >
+      {refreshing ? (
+        <View className="mb-3 flex-row items-center justify-center gap-2 self-center rounded-full px-3.5 py-1.5"
+          style={{
+            backgroundColor: "rgba(232, 106, 146, 0.14)",
+            borderWidth: 1,
+            borderColor: "rgba(232, 106, 146, 0.28)",
+          }}
+        >
+          <PairMark size={22} />
+          <Text className="text-[11.5px] font-semibold text-rose">Syncing gently…</Text>
+        </View>
+      ) : null}
       {children}
     </View>
   );
@@ -981,23 +974,20 @@ export function AppBack({ label = "Back", onPress }: { label?: string; onPress?:
   const colors = useThemeColors();
   const dark = useAppColorScheme() === "dark";
   return (
-    <Pressable
-      accessibilityRole="button"
+    <SpringPressable
       accessibilityLabel={label}
       onPress={() => {
-        tick();
         if (onPress) onPress();
         else router.back();
       }}
-      className="mb-5 min-h-[40px] flex-row items-center gap-1.5 self-start rounded-full px-3.5 py-2 active:opacity-80"
+      containerStyle={{ alignSelf: "flex-start" }}
+      className="mb-5 min-h-[40px] flex-row items-center gap-1.5 rounded-full px-3.5 py-2"
       style={{
-        backgroundColor: dark ? "rgba(44, 19, 56, 0.72)" : "rgba(255, 255, 255, 0.74)",
+        backgroundColor: dark ? "rgba(44, 23, 58, 0.84)" : "rgba(255, 255, 255, 0.82)",
         borderWidth: 1,
-        borderColor: dark ? "rgba(255,255,255,0.14)" : "rgba(255, 255, 255, 0.94)",
+        borderColor: dark ? "rgba(255,224,236,0.16)" : "rgba(255, 255, 255, 0.94)",
         ...(Platform.OS === "web"
           ? ({
-              backdropFilter: "blur(14px) saturate(155%)",
-              WebkitBackdropFilter: "blur(14px) saturate(155%)",
               boxShadow: dark
                 ? "0 4px 14px rgba(8, 2, 14, 0.35)"
                 : "0 4px 14px rgba(61, 30, 58, 0.06)",
@@ -1011,6 +1001,6 @@ export function AppBack({ label = "Back", onPress }: { label?: string; onPress?:
         tintColor={colors.foreground}
       />
       <Text className="text-[14px] font-semibold text-foreground">{label}</Text>
-    </Pressable>
+    </SpringPressable>
   );
 }

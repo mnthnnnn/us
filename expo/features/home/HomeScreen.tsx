@@ -3,7 +3,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import Svg, { Circle, Path } from "react-native-svg";
 
@@ -13,6 +13,7 @@ import {
   GlassIconButton,
   GlassPill,
   GlassSheet,
+  SpringPressable,
   setAtmosphereRuntime,
   type MoodWeatherKind,
 } from "@/components/ui/LiquidGlass";
@@ -441,13 +442,10 @@ export function HomeScreen() {
               dotColor={hasNewNotification ? colors.rose : undefined}
               onPress={() => setNotifOpen(true)}
             />
-            <Pressable
-              accessibilityRole="button"
+            <SpringPressable
               accessibilityLabel="Profile settings"
-              onPress={() => {
-                tick();
-                router.push("/settings/profile");
-              }}
+              onPress={() => router.push("/settings/profile")}
+              pressScale={0.92}
               style={{ borderRadius: 20 }}
             >
               <GlassAvatarRing
@@ -457,7 +455,7 @@ export function HomeScreen() {
                 fallbackInitial={selfName.slice(0, 1)}
                 active
               />
-            </Pressable>
+            </SpringPressable>
           </View>
         </View>
       </Animated.View>
@@ -633,13 +631,10 @@ export function HomeScreen() {
               </Svg>
             </View>
 
-            <Pressable
-              accessibilityRole="button"
+            <SpringPressable
               accessibilityLabel={`${partnerName}'s window`}
-              onPress={() => {
-                tick();
-                router.push("/little-window?focus=partner");
-              }}
+              onPress={() => router.push("/little-window?focus=partner")}
+              pressScale={0.93}
               style={{ alignItems: "center" }}
             >
               <GlassAvatarRing
@@ -650,15 +645,12 @@ export function HomeScreen() {
                 active
                 pulse={presencePulse}
               />
-            </Pressable>
+            </SpringPressable>
 
-            <Pressable
-              accessibilityRole="button"
+            <SpringPressable
               accessibilityLabel="Days counter settings"
-              onPress={() => {
-                tick();
-                router.push("/settings/space");
-              }}
+              onPress={() => router.push("/settings/space")}
+              pressScale={0.95}
               style={{ alignItems: "center", paddingHorizontal: 8 }}
             >
               <Text
@@ -685,15 +677,12 @@ export function HomeScreen() {
               >
                 since {daysInfo.startDateDisplay.toLowerCase()}
               </Text>
-            </Pressable>
+            </SpringPressable>
 
-            <Pressable
-              accessibilityRole="button"
+            <SpringPressable
               accessibilityLabel="Your window"
-              onPress={() => {
-                tick();
-                router.push("/little-window?focus=mine");
-              }}
+              onPress={() => router.push("/little-window?focus=mine")}
+              pressScale={0.93}
               style={{ alignItems: "center" }}
             >
               <GlassAvatarRing
@@ -703,15 +692,12 @@ export function HomeScreen() {
                 fallbackInitial={selfName.slice(0, 1)}
                 active
               />
-            </Pressable>
+            </SpringPressable>
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              tick();
-              router.push("/settings/space");
-            }}
+          <SpringPressable
+            onPress={() => router.push("/settings/space")}
+            pressScale={0.95}
             style={{
               marginTop: 8,
               flexDirection: "row",
@@ -722,7 +708,7 @@ export function HomeScreen() {
               paddingVertical: 6,
               backgroundColor: dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.72)",
               borderWidth: 1,
-              borderColor: dark ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.94)",
+              borderColor: dark ? "rgba(255,224,236,0.16)" : "rgba(255,255,255,0.94)",
             }}
           >
             <SymbolView {...symbolProps("calendar")} size={12} tintColor={colors.mutedForeground} />
@@ -740,7 +726,7 @@ export function HomeScreen() {
                 ? `${daysInfo.milestoneLabel} · Day ${daysInfo.days} ♡`
                 : `Day ${daysInfo.days} of forever ♡`}
             </Text>
-          </Pressable>
+          </SpringPressable>
         </View>
       </Animated.View>
 
@@ -786,12 +772,9 @@ export function HomeScreen() {
           >
             Little Window
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              tick();
-              router.push("/little-window?focus=mine&openCompose=1");
-            }}
+          <SpringPressable
+            onPress={() => router.push("/little-window?focus=mine&openCompose=1")}
+            pressScale={0.94}
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -799,9 +782,9 @@ export function HomeScreen() {
               paddingHorizontal: 11,
               paddingVertical: 5,
               borderRadius: 999,
-              backgroundColor: dark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.82)",
+              backgroundColor: dark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.84)",
               borderWidth: 1,
-              borderColor: dark ? "rgba(255,255,255,0.18)" : "#FFFFFF",
+              borderColor: dark ? "rgba(255,224,236,0.18)" : "#FFFFFF",
             }}
           >
             <SymbolView {...symbolProps("camera.fill")} size={11} tintColor={colors.rose} />
@@ -815,7 +798,7 @@ export function HomeScreen() {
             >
               UPDATE YOURS
             </Text>
-          </Pressable>
+          </SpringPressable>
         </View>
 
         <View style={{ flexDirection: "row", gap: 12 }}>
@@ -899,27 +882,22 @@ export function HomeScreen() {
             <Text className="text-[10.5px] font-semibold tracking-[1.5px] text-rose">
               MAKE A MOMENT
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                tick();
-                router.push("/us/diary");
-              }}
+            <SpringPressable
+              onPress={() => router.push("/us/diary")}
+              pressScale={0.94}
               className="flex-row items-center gap-1"
             >
               <SymbolView {...symbolProps("book.fill")} size={12} tintColor={colors.mutedForeground} />
               <Text className="text-[11.5px] font-semibold text-muted-foreground">Our Diary ›</Text>
-            </Pressable>
+            </SpringPressable>
           </View>
 
           <View className="flex-row gap-2.5">
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                tick();
-                router.push("/memories/add?mode=photo");
-              }}
-              className="flex-1 min-h-[46px] flex-row items-center justify-center gap-2 overflow-hidden rounded-full active:scale-[0.98]"
+            <SpringPressable
+              containerStyle={{ flex: 1 }}
+              onPress={() => router.push("/memories/add?mode=photo")}
+              pressScale={0.96}
+              className="min-h-[46px] flex-row items-center justify-center gap-2 overflow-hidden rounded-full"
             >
               <LinearGradient
                 colors={[...gradients.rosePeach]}
@@ -929,15 +907,13 @@ export function HomeScreen() {
               />
               <SymbolView {...symbolProps("photo")} size={15} tintColor="#FFF8F0" />
               <Text className="text-[13.5px] font-semibold text-[#FFF8F0]">Post photo</Text>
-            </Pressable>
+            </SpringPressable>
 
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                tick();
-                router.push("/memories/add?mode=clip");
-              }}
-              className="flex-1 min-h-[46px] flex-row items-center justify-center gap-2 overflow-hidden rounded-full active:scale-[0.98]"
+            <SpringPressable
+              containerStyle={{ flex: 1 }}
+              onPress={() => router.push("/memories/add?mode=clip")}
+              pressScale={0.96}
+              className="min-h-[46px] flex-row items-center justify-center gap-2 overflow-hidden rounded-full"
             >
               <LinearGradient
                 colors={[...gradients.plumAction]}
@@ -947,21 +923,20 @@ export function HomeScreen() {
               />
               <SymbolView {...symbolProps("play.fill")} size={15} tintColor="#FFF8F0" />
               <Text className="text-[13.5px] font-semibold text-[#FFF8F0]">Post Reel</Text>
-            </Pressable>
+            </SpringPressable>
           </View>
         </GlassSheet>
       </Animated.View>
 
       {featuredLetter ? (
         <Animated.View entering={enter(3)} style={{ marginBottom: 18 }}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              tick();
+          <SpringPressable
+            onPress={() =>
               router.push(
                 `/letters/${"_id" in featuredLetter ? featuredLetter._id : featuredLetter.id}`,
-              );
-            }}
+              )
+            }
+            pressScale={0.975}
           >
             <UsCard className="px-5 py-4">
               <View className="flex-row items-center justify-between gap-3">
@@ -985,7 +960,7 @@ export function HomeScreen() {
                 <View
                   className="h-11 w-11 items-center justify-center rounded-full"
                   style={{
-                    backgroundColor: dark ? "rgba(232,106,146,0.2)" : "rgba(255,217,226,0.6)",
+                    backgroundColor: dark ? "rgba(232,117,154,0.2)" : "rgba(255,217,226,0.6)",
                   }}
                 >
                   <SymbolView
@@ -996,7 +971,7 @@ export function HomeScreen() {
                 </View>
               </View>
             </UsCard>
-          </Pressable>
+          </SpringPressable>
         </Animated.View>
       ) : null}
 
@@ -1034,7 +1009,7 @@ export function HomeScreen() {
           action={<QuietAction label="All plans" onPress={() => router.push("/us/plans")} />}
         />
         {nextPlan ? (
-          <Pressable accessibilityRole="button" onPress={() => router.push("/us/plans")}>
+          <SpringPressable pressScale={0.975} onPress={() => router.push("/us/plans")}>
             <UsCard className="p-5">
               <Text className="mb-1 text-[12px] font-semibold tracking-[1px] text-rose" style={tabularNums}>
                 {"_id" in nextPlan
@@ -1050,7 +1025,7 @@ export function HomeScreen() {
                 {"_id" in nextPlan ? nextPlan.notes : nextPlan.note}
               </Text>
             </UsCard>
-          </Pressable>
+          </SpringPressable>
         ) : (
           <EmptyInvitation
             title="What shall we look forward to?"
@@ -1063,8 +1038,8 @@ export function HomeScreen() {
 
       {featuredGoal ? (
         <Animated.View entering={enter(5)} style={{ marginTop: 18 }}>
-          <Pressable
-            accessibilityRole="button"
+          <SpringPressable
+            pressScale={0.975}
             onPress={() =>
               router.push(
                 `/us/future/${"_id" in featuredGoal ? featuredGoal._id : featuredGoal.id}`,
@@ -1084,7 +1059,7 @@ export function HomeScreen() {
                   : `${featuredGoal.steps.filter((s) => s.done).length} of ${featuredGoal.steps.length} gentle steps`}
               </Text>
             </UsCard>
-          </Pressable>
+          </SpringPressable>
         </Animated.View>
       ) : null}
 
@@ -1096,13 +1071,10 @@ export function HomeScreen() {
           { label: "Window", icon: "camera.fill" as const, route: "/little-window" },
           { label: "Call", icon: "phone.fill" as const, route: "/calls/outgoing?mode=audio" },
         ].map((item) => (
-          <Pressable
+          <SpringPressable
             key={item.label}
-            accessibilityRole="button"
-            onPress={() => {
-              tick();
-              router.push(item.route as never);
-            }}
+            pressScale={0.90}
+            onPress={() => router.push(item.route as never)}
             className="items-center gap-2"
           >
             <GlassSheet
@@ -1112,7 +1084,7 @@ export function HomeScreen() {
               <SymbolView {...symbolProps(item.icon)} size={20} tintColor={colors.rose} />
             </GlassSheet>
             <Text className="text-[12px] font-medium text-muted-foreground">{item.label}</Text>
-          </Pressable>
+          </SpringPressable>
         ))}
       </View>
 

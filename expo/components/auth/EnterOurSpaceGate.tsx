@@ -487,9 +487,9 @@ export function EnterOurSpaceGate({ initialTab = "login", initialInviteCode = ""
             className="mt-5 w-full gap-4 p-5"
             style={{
               borderRadius: 28,
-              backgroundColor: dark ? "rgba(38, 18, 46, 0.80)" : "rgba(255, 250, 246, 0.86)",
+              backgroundColor: dark ? "rgba(42, 22, 56, 0.86)" : "rgba(255, 250, 246, 0.86)",
               borderWidth: 1,
-              borderColor: dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.96)",
+              borderColor: dark ? "rgba(255,224,236,0.16)" : "rgba(255,255,255,0.96)",
             }}
           >
             {/* 3-Tab Switcher: Login | Create Account | Invite Code */}

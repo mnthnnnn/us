@@ -36,12 +36,13 @@ const pwaHeadTags = `
       margin: 0;
       overflow: hidden;
       background-color: #FFF8F0;
+      transition: background-color 220ms ease-out;
       overscroll-behavior: none;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
     }
     html.dark, html.dark body, html.dark #root {
-      background-color: #160A1E;
+      background-color: #190E22;
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
