@@ -45,17 +45,17 @@ import {
   GlassPill,
   GlassSheet,
   HeartBurstOverlay,
+  SpringPressable,
 } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { usePreviewPhotoUri } from "@/features/local-preview-media";
-import { type ChatMessageItem, type PresenceOption, type WarmReaction } from "@/features/sample-data";
+import { type ChatMessageItem, type ChatReaction, type PresenceOption } from "@/features/sample-data";
 import {
   EmptyInvitation,
   QuietAction,
   SoftDot,
   SoftInput,
-  WarmReactionBar,
 } from "@/features/shared";
 import { useDemo } from "@/lib/demo-store";
 import { heartBurstHaptic, impact, success, tick } from "@/lib/haptics";
@@ -81,11 +81,24 @@ import { primeR2Url, useR2Urls } from "@/lib/useR2Urls";
 import { useSpaceAvatars, type AvatarImageSource } from "@/lib/useSpaceAvatars";
 
 const SPEEDS = ["1x", "1.5x", "2x"] as const;
+const CHAT_REACTION_OPTIONS = ["❤️", "😂", "🥹", "😍", "🙏", "👍"] as const;
+
+function toReactionEmoji(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (value === "Warmth") return "❤️";
+  if (value === "Smile") return "😊";
+  if (value === "Held close") return "🥹";
+  return value;
+}
+
+type ReactionBadge = { emoji: string; count: number };
 
 type LiveDisplayMsg = ChatMessageItem & {
   r2Key?: string;
   thumbR2Key?: string;
   replyPreviewText?: string;
+  myReaction?: string | null;
+  reactionBadges?: ReactionBadge[];
 };
 
 type BubbleProps = {
@@ -430,52 +443,46 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
 
           <HeartBurstOverlay triggerKey={burstKey} />
         </Pressable>
-
-        {!msg.deletedForBoth ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="React with heart"
-            onPress={() => onQuickHeart(msg)}
-            className="mb-1 h-7 w-7 items-center justify-center rounded-full active:scale-90"
-            style={{
-              backgroundColor:
-                msg.reaction === "Warmth"
-                  ? "rgba(232, 106, 146, 0.22)"
-                  : dark
-                    ? "rgba(255,255,255,0.08)"
-                    : "rgba(255,255,255,0.82)",
-              borderWidth: 1,
-              borderColor:
-                msg.reaction === "Warmth"
-                  ? "rgba(232,106,146,0.45)"
-                  : dark
-                    ? "rgba(255,255,255,0.12)"
-                    : "rgba(255,255,255,0.94)",
-            }}
-          >
-            <SymbolView
-              {...symbolProps(msg.reaction === "Warmth" ? "heart.fill" : "heart")}
-              size={12}
-              tintColor={msg.reaction === "Warmth" ? colors.rose : colors.mutedForeground}
-            />
-          </Pressable>
-        ) : null}
       </View>
 
-      {msg.reaction ? (
-        <View
-          className={`-mt-2 self-${mine ? "end" : "start"} flex-row items-center gap-1 rounded-full px-2.5 py-0.5`}
+      {msg.reactionBadges && msg.reactionBadges.length > 0 ? (
+        <SpringPressable
+          accessibilityLabel="Toggle message reaction"
+          onPress={() => onQuickHeart(msg)}
+          pressScale={0.86}
+          haptic={false}
+          containerStyle={{
+            alignSelf: mine ? "flex-end" : "flex-start",
+            marginTop: -10,
+            marginRight: mine ? 10 : 0,
+            marginLeft: mine ? 0 : 32,
+            zIndex: 6,
+          }}
+          className="flex-row items-center gap-1 rounded-full px-2 py-0.5"
           style={{
-            backgroundColor: dark ? "rgba(232, 106, 146, 0.24)" : "rgba(255, 255, 255, 0.94)",
+            backgroundColor: dark ? "rgba(44, 23, 58, 0.96)" : "rgba(255, 255, 255, 0.96)",
             borderWidth: 1,
-            borderColor: dark ? "rgba(232,106,146,0.45)" : "#FFFFFF",
+            borderColor: dark ? "rgba(255, 224, 236, 0.20)" : "rgba(240, 220, 224, 0.95)",
+            ...(Platform.OS === "web"
+              ? ({
+                  boxShadow: dark
+                    ? "0 3px 10px rgba(8, 2, 14, 0.42)"
+                    : "0 3px 10px rgba(61, 30, 58, 0.12)",
+                } as object)
+              : null),
           }}
         >
-          <SymbolView {...symbolProps("heart.fill")} size={10} tintColor={colors.rose} />
-          <Text className="text-[11px] font-medium text-foreground">
-            {msg.reaction === "Warmth" ? "Loved" : msg.reaction}
-          </Text>
-        </View>
+          {msg.reactionBadges.map((b) => (
+            <View key={b.emoji} className="flex-row items-center gap-0.5">
+              <Text style={{ fontSize: 13, lineHeight: 17 }}>{b.emoji}</Text>
+              {b.count > 1 ? (
+                <Text className="text-[11px] font-semibold text-foreground" style={tabularNums}>
+                  {b.count}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </SpringPressable>
       ) : null}
     </View>
   );
@@ -1130,7 +1137,7 @@ export function ChatScreen() {
   const [offlineQueue, setOfflineQueue] = useState<QueuedChatItem[]>([]);
   const [optimisticQueue, setOptimisticQueue] = useState<QueuedChatItem[]>([]);
   const [burstMap, setBurstMap] = useState<Record<string, number>>({});
-  const [optimisticReactions, setOptimisticReactions] = useState<Record<string, WarmReaction>>({});
+  const [optimisticReactions, setOptimisticReactions] = useState<Record<string, string | null>>({});
   const [optimisticEdits, setOptimisticEdits] = useState<Record<string, string>>({});
 
   const [recording, setRecording] = useState(false);
@@ -1152,12 +1159,14 @@ export function ChatScreen() {
   const recorderRef = useRef<ActiveVoiceRecorder | null>(null);
   const playerRef = useRef<AudioPlayer | null>(null);
   const lastTapMap = useRef<Record<string, number>>({});
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialScrollDoneRef = useRef(false);
   const prevTailKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
       playerRef.current?.remove();
     };
   }, []);
@@ -1327,13 +1336,31 @@ export function ChatScreen() {
   const visibleMessages: LiveDisplayMsg[] = useMemo(() => {
     if (isLive) {
       const serverMsgs: LiveDisplayMsg[] = [...liveChat.chatMessages].reverse().map((m) => {
-        const myReaction = m.reactions?.find((r) => r.userId === live.userId)?.reaction as
-          | WarmReaction
-          | undefined;
-        const anyReaction =
-          optimisticReactions[m._id] ??
-          (m.reactions?.[0]?.reaction as WarmReaction | undefined) ??
-          myReaction;
+        const hasOpt = Object.prototype.hasOwnProperty.call(optimisticReactions, m._id);
+        const rawServerList = (m.reactions ?? []) as { userId: string; reaction: string }[];
+        const serverMine = rawServerList.find((r) => r.userId === live.userId)?.reaction ?? null;
+        const resolvedMine = hasOpt ? optimisticReactions[m._id] : serverMine;
+
+        const mergedList = hasOpt
+          ? [
+              ...rawServerList.filter((r) => r.userId !== live.userId),
+              ...(resolvedMine && live.userId
+                ? [{ userId: String(live.userId), reaction: resolvedMine }]
+                : []),
+            ]
+          : rawServerList;
+
+        const badgeCounts = new Map<string, number>();
+        for (const r of mergedList) {
+          const emoji = toReactionEmoji(r.reaction);
+          if (!emoji) continue;
+          badgeCounts.set(emoji, (badgeCounts.get(emoji) ?? 0) + 1);
+        }
+        const reactionBadges: ReactionBadge[] = [...badgeCounts.entries()].map(([emoji, count]) => ({
+          emoji,
+          count,
+        }));
+        const firstEmoji = reactionBadges[0]?.emoji ?? null;
         const resolvedBody = optimisticEdits[m._id] ?? m.body;
         return {
           id: m._id,
@@ -1350,7 +1377,9 @@ export function ChatScreen() {
             minute: "2-digit",
           }),
           deliveryState: m.seenAt ? "seen" : m.deliveredAt ? "delivered" : "sent",
-          reaction: anyReaction,
+          reaction: (firstEmoji ?? null) as ChatReaction | null,
+          myReaction: toReactionEmoji(resolvedMine),
+          reactionBadges,
           pinned: m.pinned,
           edited: Boolean(m.editedAt) || Boolean(optimisticEdits[m._id]),
           deletedForBoth: m.deletedForBoth,
@@ -1795,7 +1824,11 @@ export function ChatScreen() {
   }, [router]);
 
   const handleLongPressBubble = useCallback((msg: LiveDisplayMsg) => {
-    tick();
+    if (singleTapTimerRef.current) {
+      clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+    }
+    impact();
     setConfirmDeleteBoth(false);
     setActionMsg(msg);
   }, []);
@@ -1864,15 +1897,28 @@ export function ChatScreen() {
   };
 
   const triggerMessageReact = useCallback(
-    (msg: LiveDisplayMsg, reaction: WarmReaction) => {
-      setBurstMap((prev) => ({ ...prev, [msg.id]: (prev[msg.id] ?? 0) + 1 }));
+    (msg: LiveDisplayMsg, reaction: string) => {
+      const targetEmoji = toReactionEmoji(reaction) ?? reaction;
+      const currentEmoji = toReactionEmoji(msg.myReaction ?? msg.reaction);
+      const isTogglingOff = currentEmoji === targetEmoji;
+
+      setBurstMap((prev) => ({
+        ...prev,
+        [msg.id]: (prev[msg.id] ?? 0) + (isTogglingOff ? 0 : 1),
+      }));
+
       if (isLive && live.spaceId && live.actions.toggleReaction) {
-        setOptimisticReactions((prev) => ({ ...prev, [msg.id]: reaction }));
+        const nextVal = isTogglingOff ? null : targetEmoji;
+        setOptimisticReactions((prev) => ({ ...prev, [msg.id]: nextVal }));
+        const rawToSend =
+          isTogglingOff && (msg.myReaction || msg.reaction)
+            ? msg.myReaction || reaction
+            : targetEmoji;
         void live.actions
           .toggleReaction({
             spaceId: live.spaceId,
             messageId: msg.id as Id<"messages">,
-            reaction,
+            reaction: rawToSend,
           })
           .finally(() => {
             setOptimisticReactions((prev) => {
@@ -1883,7 +1929,7 @@ export function ChatScreen() {
           })
           .catch(() => {});
       } else {
-        reactToMessage(msg.id, reaction);
+        reactToMessage(msg.id, targetEmoji);
       }
     },
     [isLive, live.actions, live.spaceId, reactToMessage],
@@ -1893,27 +1939,35 @@ export function ChatScreen() {
     (msg: LiveDisplayMsg, liveImgUri?: string) => {
       const now = Date.now();
       const last = lastTapMap.current[msg.id] ?? 0;
-      if (now - last < 280) {
+      if (now - last < 240) {
+        if (singleTapTimerRef.current) {
+          clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
         heartBurstHaptic();
         playSoundCue("petal");
-        triggerMessageReact(msg, "Warmth");
+        triggerMessageReact(msg, "❤️");
         lastTapMap.current[msg.id] = 0;
         return;
       }
       lastTapMap.current[msg.id] = now;
 
-      if (msg.type === "photo" && (liveImgUri || msg.imageKey)) {
-        const query = liveImgUri
-          ? `url=${encodeURIComponent(liveImgUri)}&caption=${encodeURIComponent(msg.body)}`
-          : `image=${msg.imageKey}&caption=${encodeURIComponent(msg.body)}`;
-        router.push(`/chat/media?${query}` as never);
-      } else if (msg.richCard) {
-        router.push(msg.richCard.route as never);
-      } else {
-        tick();
-        setConfirmDeleteBoth(false);
-        setActionMsg(msg);
-      }
+      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = setTimeout(() => {
+        singleTapTimerRef.current = null;
+        if (msg.type === "photo" && (liveImgUri || msg.imageKey)) {
+          const query = liveImgUri
+            ? `url=${encodeURIComponent(liveImgUri)}&caption=${encodeURIComponent(msg.body)}`
+            : `image=${msg.imageKey}&caption=${encodeURIComponent(msg.body)}`;
+          router.push(`/chat/media?${query}` as never);
+        } else if (msg.richCard) {
+          router.push(msg.richCard.route as never);
+        } else {
+          tick();
+          setConfirmDeleteBoth(false);
+          setActionMsg(msg);
+        }
+      }, 210);
     },
     [router, triggerMessageReact],
   );
@@ -1922,7 +1976,7 @@ export function ChatScreen() {
     (msg: LiveDisplayMsg) => {
       heartBurstHaptic();
       playSoundCue("petal");
-      triggerMessageReact(msg, "Warmth");
+      triggerMessageReact(msg, msg.myReaction ?? "❤️");
     },
     [triggerMessageReact],
   );
@@ -2393,13 +2447,47 @@ export function ChatScreen() {
                     </Text>
                   </GlassSheet>
 
-                  <WarmReactionBar
-                    selected={actionMsg.reaction}
-                    onSelect={(r: WarmReaction) => {
-                      triggerMessageReact(actionMsg, r);
-                      setActionMsg(null);
+                  <View
+                    className="flex-row items-center justify-between rounded-full px-2.5 py-2"
+                    style={{
+                      backgroundColor: dark ? "rgba(44, 23, 58, 0.90)" : "rgba(255, 255, 255, 0.92)",
+                      borderWidth: 1,
+                      borderColor: dark ? "rgba(255, 224, 236, 0.16)" : "rgba(240, 220, 224, 0.95)",
                     }}
-                  />
+                  >
+                    {CHAT_REACTION_OPTIONS.map((emoji) => {
+                      const active =
+                        toReactionEmoji(actionMsg.myReaction ?? actionMsg.reaction) === emoji;
+                      return (
+                        <SpringPressable
+                          key={emoji}
+                          accessibilityLabel={`React with ${emoji}`}
+                          pressScale={0.82}
+                          haptic={false}
+                          onPress={() => {
+                            heartBurstHaptic();
+                            playSoundCue("petal");
+                            triggerMessageReact(actionMsg, emoji);
+                            setActionMsg(null);
+                          }}
+                          className="h-10 w-10 items-center justify-center rounded-full"
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: dark
+                                    ? "rgba(232, 117, 154, 0.28)"
+                                    : "rgba(232, 106, 146, 0.18)",
+                                  borderWidth: 1,
+                                  borderColor: "rgba(232, 106, 146, 0.45)",
+                                }
+                              : undefined
+                          }
+                        >
+                          <Text style={{ fontSize: 22, lineHeight: 26 }}>{emoji}</Text>
+                        </SpringPressable>
+                      );
+                    })}
+                  </View>
 
                   <View className="gap-2.5 pt-1">
                     {[
@@ -2486,15 +2574,15 @@ export function ChatScreen() {
                         },
                       },
                     ].map((act) => (
-                      <Pressable
+                      <SpringPressable
                         key={act.label}
-                        accessibilityRole="button"
+                        pressScale={0.975}
                         onPress={act.onPress}
-                        className="min-h-[56px] flex-row items-center justify-between rounded-[20px] px-4 active:opacity-80"
+                        className="min-h-[54px] flex-row items-center justify-between rounded-[20px] px-4"
                         style={{
-                          backgroundColor: dark ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.72)",
+                          backgroundColor: dark ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.78)",
                           borderWidth: 1,
-                          borderColor: dark ? "rgba(255,255,255,0.12)" : "#FFFFFF",
+                          borderColor: dark ? "rgba(255,224,236,0.14)" : "#FFFFFF",
                         }}
                       >
                         <View className="flex-row items-center gap-3">
@@ -2502,15 +2590,15 @@ export function ChatScreen() {
                           <Text className="text-[15px] font-semibold text-foreground">{act.label}</Text>
                         </View>
                         <SymbolView {...symbolProps("chevron.right")} size={14} tintColor={colors.mutedForeground} />
-                      </Pressable>
+                      </SpringPressable>
                     ))}
 
                     {actionMsg.author === selfName && !actionMsg.deletedForBoth ? (
                       !confirmDeleteBoth ? (
-                        <Pressable
-                          accessibilityRole="button"
+                        <SpringPressable
+                          pressScale={0.975}
                           onPress={() => setConfirmDeleteBoth(true)}
-                          className="min-h-[56px] flex-row items-center justify-between rounded-[20px] px-4 active:opacity-80"
+                          className="min-h-[54px] flex-row items-center justify-between rounded-[20px] px-4"
                           style={{
                             backgroundColor: "rgba(201, 82, 94, 0.10)",
                             borderWidth: 1,
@@ -2522,7 +2610,7 @@ export function ChatScreen() {
                             <Text className="text-[15px] font-semibold text-destructive">Delete for both</Text>
                           </View>
                           <SymbolView {...symbolProps("chevron.right")} size={14} tintColor={colors.destructive} />
-                        </Pressable>
+                        </SpringPressable>
                       ) : (
                         <GlassSheet variant="subtle" className="gap-2 p-3.5" style={{ borderRadius: 20 }}>
                           <Text className="text-[13px] text-foreground">

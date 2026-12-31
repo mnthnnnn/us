@@ -3,11 +3,11 @@ import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useMemo, useState } from "react";
 import { LinearGradient } from "expo-linear-gradient";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import Svg, { Circle, Defs, LinearGradient as SvgGradient, Path, Rect, Stop } from "react-native-svg";
 
-import { GlassPill, GlassSheet } from "@/components/ui/LiquidGlass";
+import { GlassPill, GlassSheet, SpringPressable } from "@/components/ui/LiquidGlass";
 import { api } from "@/convex/_generated/api";
 import { type LetterItem } from "@/features/sample-data";
 import {
@@ -20,7 +20,7 @@ import {
 import { useDemo } from "@/lib/demo-store";
 import { useEntrance } from "@/lib/motion";
 import { symbolProps } from "@/lib/symbols";
-import { tabularNums, useThemeColors } from "@/lib/theme";
+import { tabularNums, useAppColorScheme, useThemeColors } from "@/lib/theme";
 import { useLiveUs } from "@/lib/useLiveUs";
 
 type LetterBucket = "all" | "ready" | "sealed" | "opened" | "draft";
@@ -111,6 +111,7 @@ function softCountdown(unlockAt: number): string {
 export function LettersScreen({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter();
   const colors = useThemeColors();
+  const dark = useAppColorScheme() === "dark";
   const enter = useEntrance("letters");
   const live = useLiveUs();
   const isLive = live.isLive;
@@ -188,9 +189,9 @@ export function LettersScreen({ embedded = false }: { embedded?: boolean }) {
           <View
             className="h-11 w-11 items-center justify-center rounded-full"
             style={{
-              backgroundColor: "rgba(255,255,255,0.72)",
+              backgroundColor: dark ? "rgba(44, 23, 58, 0.85)" : "rgba(255,255,255,0.72)",
               borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.92)",
+              borderColor: dark ? "rgba(255,224,236,0.16)" : "rgba(255,255,255,0.92)",
             }}
           >
             <SymbolView {...symbolProps("heart.fill")} size={17} tintColor="#E86A92" />
@@ -201,13 +202,18 @@ export function LettersScreen({ embedded = false }: { embedded?: boolean }) {
       {/* Hero Sealed Capsule / Envelope Countdown Card (Blush Ivory Board 03) */}
       {featuredSealed ? (
         <Animated.View entering={enter(1)} style={{ marginBottom: 22 }}>
-          <Pressable
-            accessibilityRole="button"
+          <SpringPressable
+            pressScale={0.975}
             onPress={() => router.push(`/letters/${featuredSealed.id}`)}
           >
             <GlassSheet variant="accent" hero className="gap-3.5">
               <View className="flex-row items-center gap-4">
-                <View className="items-center justify-center rounded-2xl bg-white/60 p-2.5">
+                <View
+                  className="items-center justify-center rounded-2xl p-2.5"
+                  style={{
+                    backgroundColor: dark ? "rgba(255,255,255,0.09)" : "rgba(255,255,255,0.68)",
+                  }}
+                >
                   <WaxEnvelopeIcon
                     size={72}
                     sealed={featuredSealed.status === "sealed" || featuredSealed.sealedOnServer}
@@ -234,8 +240,12 @@ export function LettersScreen({ embedded = false }: { embedded?: boolean }) {
                       ].map((slot) => (
                         <View
                           key={slot.u}
-                          className="min-w-[38px] items-center rounded-xl bg-white/80 px-1.5 py-1.5"
-                          style={{ borderWidth: 1, borderColor: "rgba(255,255,255,0.95)" }}
+                          className="min-w-[38px] items-center rounded-xl px-1.5 py-1.5"
+                          style={{
+                            backgroundColor: dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.82)",
+                            borderWidth: 1,
+                            borderColor: dark ? "rgba(255,224,236,0.16)" : "rgba(255,255,255,0.95)",
+                          }}
                         >
                           <Text className="text-[14px] font-semibold text-foreground" style={tabularNums}>
                             {slot.v}
@@ -250,7 +260,7 @@ export function LettersScreen({ embedded = false }: { embedded?: boolean }) {
                 </View>
               </View>
             </GlassSheet>
-          </Pressable>
+          </SpringPressable>
         </Animated.View>
       ) : null}
 
@@ -311,14 +321,19 @@ export function LettersScreen({ embedded = false }: { embedded?: boolean }) {
             const isSealed = item.status === "sealed" || item.sealedOnServer;
             const isReady = item.status === "ready";
             return (
-              <Pressable
+              <SpringPressable
                 key={item.id}
-                accessibilityRole="button"
+                pressScale={0.975}
                 onPress={() => router.push(`/letters/${item.id}`)}
               >
                 <UsCard variant={isReady ? "accent" : "default"} className="p-3.5">
                   <View className="flex-row items-center gap-3.5">
-                    <View className="items-center justify-center rounded-2xl bg-[#FAF0E4]/80 p-1.5">
+                    <View
+                      className="items-center justify-center rounded-2xl p-1.5"
+                      style={{
+                        backgroundColor: dark ? "rgba(255,255,255,0.08)" : "rgba(250,240,228,0.85)",
+                      }}
+                    >
                       <WaxEnvelopeIcon size={54} sealed={isSealed || isReady} />
                     </View>
                     <View className="flex-1 gap-0.5">
@@ -347,37 +362,37 @@ export function LettersScreen({ embedded = false }: { embedded?: boolean }) {
                     </View>
                   </View>
                 </UsCard>
-              </Pressable>
+              </SpringPressable>
             );
           })}
 
           {/* Warm Paper Letter Preview Card (Board 03 bottom-right stationery feel) */}
           {featuredOpened ? (
-            <Pressable onPress={() => router.push(`/letters/${featuredOpened.id}`)}>
+            <SpringPressable pressScale={0.975} onPress={() => router.push(`/letters/${featuredOpened.id}`)}>
               <GlassSheet
                 className="mt-1 gap-2.5 px-5 py-5"
                 style={{
-                  backgroundColor: "rgba(255, 250, 242, 0.9)",
-                  borderColor: "rgba(232, 200, 186, 0.7)",
+                  backgroundColor: dark ? "rgba(52, 26, 66, 0.88)" : "rgba(255, 250, 242, 0.90)",
+                  borderColor: dark ? "rgba(255, 224, 236, 0.16)" : "rgba(232, 200, 186, 0.70)",
                 }}
               >
-                <Text className="font-display-italic text-[17px] text-[#3D1E3A]">
+                <Text className="font-display-italic text-[17px] text-foreground">
                   My dearest,
                 </Text>
                 <Text
                   numberOfLines={3}
-                  className="text-[14.5px] leading-[22px] text-[#3D1E3A]/85"
+                  className="text-[14.5px] leading-[22px] text-foreground/85"
                 >
                   {featuredOpened.body}
                 </Text>
                 <View className="flex-row items-center justify-between pt-1">
-                  <Text className="text-[12.5px] font-medium text-[#9A7387]">Read full letter ›</Text>
-                  <Text className="font-display-italic text-[15px] text-[#9A7387]">
+                  <Text className="text-[12.5px] font-medium text-muted-foreground">Read full letter ›</Text>
+                  <Text className="font-display-italic text-[15px] text-muted-foreground">
                     — always, {featuredOpened.from}
                   </Text>
                 </View>
               </GlassSheet>
-            </Pressable>
+            </SpringPressable>
           ) : null}
 
           <View className="pt-2">

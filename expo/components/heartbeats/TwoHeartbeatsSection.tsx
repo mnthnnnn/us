@@ -15,7 +15,7 @@ import Animated, {
 } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient as SvgGrad, Path, Stop } from "react-native-svg";
 
-import { GlassAvatarRing, GlassPill } from "@/components/ui/LiquidGlass";
+import { GlassAvatarRing, GlassPill, SpringPressable } from "@/components/ui/LiquidGlass";
 import { computeDaysCounter } from "@/convex/lib/daysCounter";
 import { api } from "@/convex/_generated/api";
 import { usePreviewPhotoUri } from "@/features/local-preview-media";
@@ -474,13 +474,10 @@ export function TwoHeartbeatsSection({ variant }: { variant: "full" | "card" }) 
     <View style={{ flex: 1, minHeight: 610, justifyContent: "space-between", paddingTop: 6, paddingBottom: 16 }}>
       {/* Top Corners: Self Avatar Left · Tiny Rose Heart Center · Partner Avatar Right */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 4 }}>
-        <Pressable
-          accessibilityRole="button"
+        <SpringPressable
           accessibilityLabel="Your profile"
-          onPress={() => {
-            tick();
-            router.push("/settings/profile");
-          }}
+          onPress={() => router.push("/settings/profile")}
+          pressScale={0.93}
           style={{ alignItems: "center", gap: 4 }}
         >
           <GlassAvatarRing
@@ -492,7 +489,7 @@ export function TwoHeartbeatsSection({ variant }: { variant: "full" | "card" }) 
             pulse={myHolding}
           />
           <Text style={{ fontSize: 12.5, fontWeight: "500", color: colors.foreground }}>You</Text>
-        </Pressable>
+        </SpringPressable>
 
         <View style={{ alignItems: "center", marginTop: -12 }}>
           <SymbolView
@@ -502,13 +499,10 @@ export function TwoHeartbeatsSection({ variant }: { variant: "full" | "card" }) 
           />
         </View>
 
-        <Pressable
-          accessibilityRole="button"
+        <SpringPressable
           accessibilityLabel={`${partnerName} profile`}
-          onPress={() => {
-            tick();
-            router.push("/us/partner");
-          }}
+          onPress={() => router.push("/us/partner")}
+          pressScale={0.93}
           style={{ alignItems: "center", gap: 4 }}
         >
           <GlassAvatarRing
@@ -520,7 +514,7 @@ export function TwoHeartbeatsSection({ variant }: { variant: "full" | "card" }) 
             pulse={partnerHolding}
           />
           <Text style={{ fontSize: 12.5, fontWeight: "500", color: colors.foreground }}>{partnerName}</Text>
-        </Pressable>
+        </SpringPressable>
       </View>
 
       {/* Center Sanctuary: Generous Whitespace · Concentric Hairline Ripples · Single Rose-Gold Heart+ECG · Serif · One Pill */}

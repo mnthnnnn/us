@@ -9,6 +9,7 @@ export type LittleExpiry = "24h" | "48h" | "keep";
 export type MemoryImageKey = "saee" | "manthan" | "memory";
 
 export type WarmReaction = "Warmth" | "Smile" | "Held close";
+export type ChatReaction = WarmReaction | "❤️" | "😂" | "🥹" | "😍" | "🙏" | "👍";
 
 export type MoodTone = "Calm" | "Warm" | "Quiet" | "Grateful" | "Tired";
 
@@ -210,7 +211,7 @@ export interface ChatMessageItem {
   timeLabel: string;
   deliveryState: DeliveryState;
   replyToId?: string;
-  reaction?: WarmReaction | null;
+  reaction?: ChatReaction | null;
   pinned?: boolean;
   edited?: boolean;
   deletedForMe?: boolean;

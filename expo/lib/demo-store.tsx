@@ -204,7 +204,7 @@ type DemoContextValue = {
     voiceDurationSec?: number;
     richCard?: ChatRichCard;
   }) => void;
-  reactToMessage: (id: string, reaction: WarmReaction) => void;
+  reactToMessage: (id: string, reaction: string) => void;
   togglePinMessage: (id: string) => void;
   editChatMessage: (id: string, body: string) => void;
   deleteChatMessage: (id: string, scope: "me" | "both") => void;
@@ -623,11 +623,19 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const reactToMessage = useCallback((id: string, reaction: WarmReaction) => {
+  const reactToMessage = useCallback((id: string, reaction: string) => {
     setState((c) => ({
       ...c,
       messages: c.messages.map((m) =>
-        m.id === id ? { ...m, reaction: m.reaction === reaction ? null : reaction } : m,
+        m.id === id
+          ? {
+              ...m,
+              reaction:
+                m.reaction === reaction
+                  ? null
+                  : (reaction as ChatMessageItem["reaction"]),
+            }
+          : m,
       ),
     }));
   }, []);
